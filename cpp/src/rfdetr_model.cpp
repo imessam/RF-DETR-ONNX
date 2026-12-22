@@ -1,44 +1,46 @@
 #include "rfdetr_model.hpp"
-#include "logger.hpp"
+#include "logger.h"
 #include "utils.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstring>
+#include <span>
 
 namespace rfdetr {
 
-RFDETRModel::RFDETRModel(const std::string &model_path,
-                         const std::string &device) {
-  LOG_INFO("Initializing RF-DETR model...");
+RFDETRModel::RFDETRModel(std::string_view model_path, std::string_view device) {
+  logger::info(this->_my_name) << "Initializing RF-DETR model...";
 
-  this->ort_session_ = std::make_unique<OnnxRuntimeSession>(model_path, device);
+  this->_ort_session = std::make_unique<OnnxRuntimeSession>(model_path, device);
 
-  auto input_shape = this->ort_session_->getInputShape();
-  this->input_height_ = static_cast<int>(input_shape[2]);
-  this->input_width_ = static_cast<int>(input_shape[3]);
+  auto input_shape = this->_ort_session->getInputShape();
+  this->_input_height = static_cast<int>(input_shape.at(2));
+  this->_input_width = static_cast<int>(input_shape.at(3));
 
-  LOG_INFO("Model resolution: " << this->input_width_ << "x"
-                                << this->input_height_);
+  logger::info(this->_my_name) << "Model resolution: " << this->_input_width
+                               << "x" << this->_input_height;
 
   this->warmup();
 }
 
-void RFDETRModel::warmup() { this->ort_session_->warmup(); }
+void RFDETRModel::warmup() { this->_ort_session->warmup(); }
 
-void RFDETRModel::preprocess(const cv::Mat &image, cv::Mat &output) {
+void RFDETRModel::_preprocess(const cv::Mat &image, cv::Mat &output) {
   cv::Mat rgb;
   cv::cvtColor(image, rgb, cv::COLOR_BGR2RGB);
 
   cv::Mat resized;
-  cv::resize(rgb, resized, cv::Size(this->input_width_, this->input_height_));
+  cv::resize(rgb, resized, cv::Size(this->_input_width, this->_input_height));
 
-  const int plane_size = this->input_height_ * this->input_width_;
+  const int plane_size = this->_input_height * this->_input_width;
 
   cv::Mat float_rgb;
-  resized.convertTo(float_rgb, CV_32FC3, 1.0 / 255.0);
+  const float scale = 1.0F / 255.0F;
+  resized.convertTo(float_rgb, CV_32FC3, scale);
 
-  cv::Mat channels[3];
+  std::array<cv::Mat, 3> channels;
   cv::split(float_rgb, channels);
 
   // Normalize using ImageNet statistics (Mean/StdDev) to match training
@@ -50,38 +52,43 @@ void RFDETRModel::preprocess(const cv::Mat &image, cv::Mat &output) {
   // calls to predict() never race. resize() is a no-op after the first call on
   // a given thread (same model dimensions), so there is no per-frame alloc.
   thread_local std::vector<float> local_buffer;
-  local_buffer.resize(3 * plane_size);
+
+  local_buffer.resize(static_cast<size_t>(3) * plane_size);
   float *buf_ptr = local_buffer.data();
-  for (int c = 0; c < 3; ++c) {
-    channels[c] = (channels[c] - this->MEANS[c]) / this->STDS[c];
-    std::memcpy(buf_ptr + c * plane_size, channels[c].data,
-                plane_size * sizeof(float));
+  auto buf_span = std::span(buf_ptr, local_buffer.size());
+
+  for (int channel = 0; channel < 3; ++channel) {
+
+    channels.at(channel) =
+        (channels.at(channel) - rfdetr::RFDETRModel::MEANS.at(channel)) /
+        rfdetr::RFDETRModel::STDS.at(channel);
+
+    int offset = channel * plane_size;
+    std::memcpy(buf_span.subspan(static_cast<size_t>(offset)).data(),
+                channels.at(channel).data, plane_size * sizeof(float));
   }
 
   // Wrap buffer as cv::Mat with 4 dimensions: [Batch, Channels, Height, Width].
   // .clone() copies the data into an owning Mat so that `output` remains valid
   // if the thread_local buffer is reused on the next predict() call.
-  int dims[] = {1, 3, this->input_height_, this->input_width_};
-  output = cv::Mat(4, dims, CV_32F, local_buffer.data()).clone();
+  std::array<int, 4> dims = {1, 3, this->_input_height, this->_input_width};
+  output =
+      cv::Mat(dims.size(), dims.data(), CV_32F, local_buffer.data()).clone();
 }
 
-void RFDETRModel::postProcess(const std::vector<cv::Mat> &outputs,
-                              int origin_height, int origin_width,
-                              std::vector<Detection> &detections,
-                              float confidence_threshold,
-                              int max_number_boxes) {
+void RFDETRModel::_postProcess(
+    const std::vector<cv::Mat> &outputs, int origin_height, int origin_width,
+    std::vector<detectiondata::Detection> &detections,
+    float confidence_threshold, int max_number_boxes) {
   detections.clear();
 
-  cv::Mat boxes = outputs[0];
-  cv::Mat logits = outputs[1];
-  cv::Mat masks;
+  cv::Mat boxes = outputs.at(0);
+  cv::Mat logits = outputs.at(1);
 
-  if (outputs.size() > 2) {
-    masks = outputs[2];
-  }
-
+  // NOLINTBEGIN
   boxes = boxes.reshape(1, {boxes.size[1], boxes.size[2]});
   logits = logits.reshape(1, {logits.size[1], logits.size[2]});
+  // NOLINTEND
 
   int num_detections = boxes.rows;
   int num_classes = logits.cols;
@@ -102,18 +109,18 @@ void RFDETRModel::postProcess(const std::vector<cv::Mat> &outputs,
   indices.resize(num_detections);
 
   for (int i = 0; i < num_detections; ++i) {
+
     const float *row = logits.ptr<float>(i);
-    float max_logit = row[0];
-    int max_idx = 0;
-    for (int j = 1; j < num_classes; ++j) {
-      if (row[j] > max_logit) {
-        max_logit = row[j];
-        max_idx = j;
-      }
-    }
-    scores[i] = 1.0f / (1.0f + std::exp(-max_logit));
-    labels[i] = max_idx;
-    indices[i] = i;
+
+    auto row_span = std::span(row, num_classes);
+
+    auto max_it = std::ranges::max_element(row_span);
+    float max_logit = *max_it;
+    size_t max_idx = max_it - row_span.begin();
+
+    scores.at(i) = 1.0F / (1.0F + std::exp(-max_logit));
+    labels.at(i) = static_cast<int>(max_idx);
+    indices.at(i) = i;
   }
 
   // Partial sort: O(N log K) vs O(N log N) full sort — significant when
@@ -122,61 +129,53 @@ void RFDETRModel::postProcess(const std::vector<cv::Mat> &outputs,
   int num_to_keep = std::min(max_number_boxes, num_detections);
   std::partial_sort(indices.begin(), indices.begin() + num_to_keep,
                     indices.begin() + num_detections,
-                    [&](int a, int b) { return scores[a] > scores[b]; });
+                    [&](int idx_a, int idx_b) -> bool {
+                      return scores.at(idx_a) > scores.at(idx_b);
+                    });
   indices.resize(num_to_keep);
 
   for (int idx : indices) {
-    float score = scores[idx];
+    float score = scores.at(idx);
 
     if (score <= confidence_threshold) {
       break; // All remaining scores are lower, no need to continue
     }
 
-    Detection det;
-    det.score = score;
-    det.label = labels[idx];
+    detectiondata::Detection det;
+    det.conf = score;
+    det.class_id = labels.at(idx);
 
     // Convert from cxcywh to xywh
+    // NOLINTBEGIN
     const float *box_row = boxes.ptr<float>(idx);
-    float cx = box_row[0];
-    float cy = box_row[1];
-    float w = box_row[2];
-    float h = box_row[3];
+    float center_x = box_row[0];
+    float center_y = box_row[1];
+    float width = box_row[2];
+    float height = box_row[3];
+    // NOLINTEND
 
-    float x_left = cx - w * 0.5f;
-    float y_top = cy - h * 0.5f;
+    const float DIVIDER = 2.0F;
 
-    det.normalizedBox = {x_left, y_top, w, h};
-    det.unnormalizedBox = {x_left * origin_width, y_top * origin_height,
-                           w * origin_width, h * origin_height};
+    float x_left = center_x - (width / DIVIDER);
+    float y_top = center_y - (height / DIVIDER);
 
-    // Process mask if available
-    if (!masks.empty()) {
-      int maskHeight = masks.size[2];
-      int maskWidth = masks.size[3];
+    det.normalized_box =
+        detectiondata::NormalizedBoundingBox(x_left, y_top, width, height);
 
-      if (idx < masks.size[1]) {
-        // Wrap mask (1, maskH, maskW)
-        int maskDims[] = {maskHeight, maskWidth};
-        cv::Mat maskRaw(2, maskDims, CV_32F,
-                        const_cast<float *>(masks.ptr<float>(0, idx)));
-
-        cv::Mat resizedMask;
-        cv::resize(maskRaw, resizedMask, cv::Size(origin_width, origin_height));
-
-        cv::Mat binaryMask;
-        cv::threshold(resizedMask, binaryMask, 0.0, 255.0, cv::THRESH_BINARY);
-        binaryMask.convertTo(det.mask, CV_8U);
-      }
-    }
+    det.box = detectiondata::BoundingBox(
+        static_cast<int>(x_left * static_cast<float>(origin_width)),
+        static_cast<int>(y_top * static_cast<float>(origin_height)),
+        static_cast<int>(width * static_cast<float>(origin_width)),
+        static_cast<int>(height * static_cast<float>(origin_height)));
 
     detections.push_back(det);
   }
 }
 
 void RFDETRModel::predict(const cv::Mat &image,
-                          std::vector<Detection> &detections, Timings &timings,
-                          float confidence_threshold, int max_number_boxes) {
+                          std::vector<detectiondata::Detection> &detections,
+                          Timings &timings, float confidence_threshold,
+                          int max_number_boxes) {
   auto start_total = std::chrono::high_resolution_clock::now();
 
   int origin_height = image.rows;
@@ -185,7 +184,7 @@ void RFDETRModel::predict(const cv::Mat &image,
   // Preprocess
   auto start_pre = std::chrono::high_resolution_clock::now();
   cv::Mat input_tensor;
-  this->preprocess(image, input_tensor);
+  this->_preprocess(image, input_tensor);
   auto end_pre = std::chrono::high_resolution_clock::now();
   timings.preprocess =
       std::chrono::duration<float, std::milli>(end_pre - start_pre).count();
@@ -193,15 +192,16 @@ void RFDETRModel::predict(const cv::Mat &image,
   // Run model
   auto start_run = std::chrono::high_resolution_clock::now();
   std::vector<cv::Mat> outputs;
-  this->ort_session_->run(input_tensor, outputs);
+  this->_ort_session->run(input_tensor, outputs);
   auto end_run = std::chrono::high_resolution_clock::now();
   timings.ort_run =
       std::chrono::duration<float, std::milli>(end_run - start_run).count();
 
   // Post-process
   auto start_post = std::chrono::high_resolution_clock::now();
-  this->postProcess(outputs, origin_height, origin_width, detections,
-                    confidence_threshold, max_number_boxes);
+  rfdetr::RFDETRModel::_postProcess(outputs, origin_height, origin_width,
+                                    detections, confidence_threshold,
+                                    max_number_boxes);
   auto end_post = std::chrono::high_resolution_clock::now();
   timings.postprocess =
       std::chrono::duration<float, std::milli>(end_post - start_post).count();
@@ -211,9 +211,10 @@ void RFDETRModel::predict(const cv::Mat &image,
       std::chrono::duration<float, std::milli>(end_total - start_total).count();
 }
 
-void RFDETRModel::saveDetections(const cv::Mat &image,
-                                 const std::vector<Detection> &detections,
-                                 const std::string &save_path) const {
+void RFDETRModel::saveDetections(
+    const cv::Mat &image,
+    const std::vector<detectiondata::Detection> &detections,
+    const std::string &save_path) {
   cv::Mat result;
   drawDetections(image, detections, result);
   cv::imwrite(save_path, result);

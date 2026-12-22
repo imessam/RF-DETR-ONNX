@@ -1,4 +1,5 @@
 #include "rfdetr_model.hpp"
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -10,23 +11,23 @@ namespace fs = std::filesystem;
 
 void saveDetectionsJson(const std::string &outputPath,
                         const std::string &assetName,
-                        const std::vector<rfdetr::Detection> &detections,
+                        const std::vector<detectiondata::Detection> &detections,
                         float latencyMs) {
   std::ofstream ofs(outputPath);
   ofs << "{\n"
-      << "  \"asset\": \"" << assetName << "\",\n"
+      << R"(  "asset": ")" << assetName << "\",\n"
       << "  \"implementation\": \"C++ ONNX\",\n"
       << "  \"latency_ms\": " << latencyMs << ",\n"
       << "  \"detections\": [\n";
 
   for (size_t i = 0; i < detections.size(); ++i) {
-    const auto &det = detections[i];
+    const auto &det = detections.at(i);
     ofs << "    {\n"
-        << "      \"bbox\": [" << det.normalizedBox.x << ", "
-        << det.normalizedBox.y << ", " << det.normalizedBox.width << ", "
-        << det.normalizedBox.height << "],\n"
-        << "      \"class_id\": " << det.label << ",\n"
-        << "      \"score\": " << det.score << "\n"
+        << "      \"bbox\": [" << det.normalized_box.x_left << ", "
+        << det.normalized_box.y_top << ", " << det.normalized_box.width << ", "
+        << det.normalized_box.height << "],\n"
+        << "      \"class_id\": " << det.class_id << ",\n"
+        << "      \"score\": " << det.conf << "\n"
         << "    }" << (i == detections.size() - 1 ? "" : ",") << "\n";
   }
 
@@ -34,10 +35,12 @@ void saveDetectionsJson(const std::string &outputPath,
       << "}\n";
 }
 
-int main(int argc, char **argv) {
+// NOLINTBEGIN
+auto main(int argc, char **argv) -> int {
+
   if (argc < 5) {
     std::cerr << "Usage: " << argv[0]
-              << " <model_path> <input_dir> <device> <output_dir>" << std::endl;
+              << " <model_path> <input_dir> <device> <output_dir>" << '\n';
     return 1;
   }
 
@@ -46,8 +49,7 @@ int main(int argc, char **argv) {
   std::string device = argv[3];
   std::string outputDir = argv[4];
 
-  std::cout << "Initializing C++ ONNX Model on " << device << "..."
-            << std::endl;
+  std::cout << "Initializing C++ ONNX Model on " << device << "..." << '\n';
   rfdetr::RFDETRModel model(modelPath, device);
 
   if (!fs::exists(outputDir)) {
@@ -56,14 +58,15 @@ int main(int argc, char **argv) {
 
   for (const auto &entry : fs::directory_iterator(inputDir)) {
     std::string ext = entry.path().extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
+    std::ranges::transform(ext, ext.begin(), ::tolower);
     if (ext == ".jpg" || ext == ".jpeg" || ext == ".png") {
       std::string assetName = entry.path().filename().string();
       cv::Mat img = cv::imread(entry.path().string());
-      if (img.empty())
+      if (img.empty()) {
         continue;
+      }
 
-      std::vector<rfdetr::Detection> detections;
+      std::vector<detectiondata::Detection> detections;
       rfdetr::Timings timings;
 
       auto start = std::chrono::high_resolution_clock::now();
@@ -77,9 +80,10 @@ int main(int argc, char **argv) {
 
       saveDetectionsJson(jsonPath, assetName, detections, latency);
       std::cout << "  - " << assetName << ": " << detections.size()
-                << " detections (" << latency << " ms)" << std::endl;
+                << " detections (" << latency << " ms)" << '\n';
     }
   }
 
   return 0;
 }
+// NOLINTEND

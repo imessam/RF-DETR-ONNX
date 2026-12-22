@@ -1,5 +1,6 @@
 #pragma once
 
+#include "detection.h"
 #include "onnx_runtime.hpp"
 #include <memory>
 #include <opencv2/opencv.hpp>
@@ -9,32 +10,21 @@
 namespace rfdetr {
 
 // Constants
-constexpr float DEFAULT_CONFIDENCE_THRESHOLD = 0.5f;
-constexpr int DEFAULT_MAX_NUMBER_BOXES = 300;
+constexpr float DEFAULT_CONFIDENCE_THRESHOLD = 0.5F;
+constexpr int DEFAULT_MAX_NUMBER_BOXES = 100;
 
 /**
- * @brief Structure to hold a single detection result
- */
-struct Detection {
-  float score;
-  int label;
-  cv::Rect2f normalizedBox;   // [x, y, w, h] normalized [0, 1]
-  cv::Rect2f unnormalizedBox; // [x, y, w, h] in pixels
-  cv::Mat mask;
-};
-
-/**
- * @brief Structure to hold timing information
+ * @brief Structure to hold timing information.
  */
 struct Timings {
-  float preprocess = 0.0f;
-  float ort_run = 0.0f;
-  float postprocess = 0.0f;
-  float total = 0.0f;
+  float preprocess = 0.0F;
+  float ort_run = 0.0F;
+  float postprocess = 0.0F;
+  float total = 0.0F;
 };
 
 /**
- * @brief High-level class for RF-DETR model inference
+ * @brief High-level class for RF-DETR model inference.
  *
  * Handles the complete inference pipeline including preprocessing,
  * model execution, and postprocessing with visualization.
@@ -42,67 +32,77 @@ struct Timings {
 class RFDETRModel {
 public:
   /**
-   * @brief Initialize the RF-DETR model
-   * @param modelPath Path to the ONNX model file
-   * @param device Device preference ("gpu" or "cpu")
+   * @brief Initialize the RF-DETR model.
+   * @param model_path Path to the ONNX model file.
+   * @param device     Device preference ("gpu" or "cpu").
    */
-  RFDETRModel(const std::string &modelPath, const std::string &device = "gpu");
+  explicit RFDETRModel(std::string_view model_path,
+                       std::string_view device = "gpu");
 
   /**
-   * @brief Perform a warmup run to initialize GPU/TensorRT resources
+   * @brief Perform a warmup run to initialize GPU/TensorRT resources.
    */
   void warmup();
 
   /**
-   * @brief Run model inference and return detections
-   * @param image Input image in BGR format (H, W, C)
-   * @param detections Output detection results
-   * @param timings Output timing information
-   * @param confidenceThreshold Confidence threshold for filtering
-   * @param maxNumberBoxes Maximum number of boxes to return
+   * @brief Run model inference and return detections.
+   * @param image                Input image in BGR format (H, W, C).
+   * @param detections           Output detection results.
+   * @param timings              Output timing information.
+   * @param confidence_threshold Confidence threshold for filtering.
+   * @param max_number_boxes     Maximum number of boxes to return.
+   *
+   * @note Thread-safety: this method is safe to call concurrently from multiple
+   * threads on the same RFDETRModel instance. Each call allocates its own
+   * preprocessing buffer, and Ort::Session::Run() is documented as thread-safe.
    */
-  void predict(const cv::Mat &image, std::vector<Detection> &detections,
+  void predict(const cv::Mat &image,
+               std::vector<detectiondata::Detection> &detections,
                Timings &timings,
-               float confidenceThreshold = DEFAULT_CONFIDENCE_THRESHOLD,
-               int maxNumberBoxes = DEFAULT_MAX_NUMBER_BOXES);
+               float confidence_threshold = DEFAULT_CONFIDENCE_THRESHOLD,
+               int max_number_boxes = DEFAULT_MAX_NUMBER_BOXES);
 
   /**
-   * @brief Draw bounding boxes, masks and labels on image and save
-   * @param image Original image in BGR format
-   * @param detections Detection results to visualize
-   * @param savePath Path to save the output image
+   * @brief Draw bounding boxes, masks and labels on image and save.
+   * @param image     Original image in BGR format.
+   * @param detections Detection results to visualize.
+   * @param save_path Path to save the output image.
    */
-  void saveDetections(const cv::Mat &image,
-                      const std::vector<Detection> &detections,
-                      const std::string &savePath) const;
+  static void
+  saveDetections(const cv::Mat &image,
+                 const std::vector<detectiondata::Detection> &detections,
+                 const std::string &save_path);
 
 private:
   /**
-   * @brief Preprocess the input image for inference
-   * @param image Input image in BGR format (H, W, C)
-   * @param output Preprocessed image batch (1, C, H, W)
+   * @brief Preprocess the input image for inference.
+   * @param image  Input image in BGR format (H, W, C).
+   * @param output Preprocessed image batch (1, C, H, W).
    */
-  void preprocess(const cv::Mat &image, cv::Mat &output);
+  void _preprocess(const cv::Mat &image, cv::Mat &output);
 
   /**
-   * @brief Post-process model outputs to extract detections
-   * @param outputs Raw model outputs
-   * @param originHeight Original image height
-   * @param originWidth Original image width
-   * @param detections Output detection results
-   * @param confidenceThreshold Confidence threshold for filtering
-   * @param maxNumberBoxes Maximum number of boxes to return
+   * @brief Post-process model outputs to extract detections.
+   * @param outputs              Raw model outputs.
+   * @param origin_height        Original image height.
+   * @param origin_width         Original image width.
+   * @param detections           Output detection results.
+   * @param confidence_threshold Confidence threshold for filtering.
+   * @param max_number_boxes     Maximum number of boxes to return.
    */
-  void postProcess(const std::vector<cv::Mat> &outputs, int originHeight,
-                   int originWidth, std::vector<Detection> &detections,
-                   float confidenceThreshold, int maxNumberBoxes);
+  static void _postProcess(const std::vector<cv::Mat> &outputs,
+                           int origin_height, int origin_width,
+                           std::vector<detectiondata::Detection> &detections,
+                           float confidence_threshold, int max_number_boxes);
 
-  std::unique_ptr<OnnxRuntimeSession> ort_session_;
-  int input_height_;
-  int input_width_;
+  std::string _my_name = "RFDETRModel";
 
-  static constexpr float MEANS[3] = {0.485f, 0.456f, 0.406f};
-  static constexpr float STDS[3] = {0.229f, 0.224f, 0.225f};
+  std::unique_ptr<OnnxRuntimeSession> _ort_session;
+  int _input_height;
+  int _input_width;
+
+  static constexpr std::array<float, 3> MEANS = {0.485F, 0.456F, 0.406F};
+  static constexpr std::array<float, 3> STDS = {0.229F, 0.224F, 0.225F};
 };
 
 } // namespace rfdetr

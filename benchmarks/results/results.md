@@ -1,27 +1,27 @@
 # RF-DETR ONNX Benchmark Results
 
-**Generated:** 2026-03-03 20:50:45
+**Generated:** 2026-03-03 14:32:33
 
 ## System Information
 
 | Component | Details |
 | :--- | :--- |
-| **CPU** | AMD Ryzen 5 7600 6-Core Processor |
-| **CPU Cores / Threads** | 6 cores / 12 threads |
-| **RAM** | 7.3 GB |
-| **GPU** | NVIDIA GeForce RTX 4060 (8.0 GB VRAM, driver 591.74) |
+| **CPU** | Intel Xeon Processor (Icelake) |
+| **CPU Cores / Threads** | 32 cores / 32 threads |
+| **RAM** | 125.7 GB |
+| **GPU** | NVIDIA A16-16Q (16.0 GB VRAM, driver 550.127.05) |
 
 ---
 
 ## Summary
 
-- **Total benchmarks:** 20
-- **Python benchmarks:** 10
-- **C++ benchmarks:** 10
-- **CPU benchmarks:** 10
-- **GPU benchmarks:** 10
+- **Total benchmarks:** 12
+- **Python benchmarks:** 6
+- **C++ benchmarks:** 6
+- **CPU benchmarks:** 6
+- **GPU benchmarks:** 6
 
-- **Iterations per benchmark:** 10
+- **Iterations per benchmark:** 100
 
 ## Model: rf-detr-nano.sim
 
@@ -29,10 +29,10 @@
 
 | Implementation | Device | Preprocess (ms) | ORT Run (ms) | Postprocess (ms) | Total (ms) | FPS |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| Python | CPU | 1.75 | 56.79 | 0.30 | 58.81 | 17.01 |
-| Python | GPU | 1.68 | **8.23** | 0.16 | 10.04 | 99.64 |
-| C++ | CPU | **0.79** | 87.95 | 0.03 | 88.75 | 11.27 |
-| C++ | GPU | 0.93 | 8.39 | **0.03** | **9.36** | **106.88** 🚀 |
+| Python | CPU | 2.56 | 97.62 | 0.38 | 100.85 | 9.92 |
+| Python | GPU | 2.63 | 15.97 | 0.31 | 18.92 | 52.85 |
+| C++ | CPU | **0.90** | 63.74 | 0.05 | 64.67 | 15.46 |
+| C++ | GPU | 0.94 | **15.62** | **0.05** | **16.62** | **60.18** 🚀 |
 
 ---
 
@@ -42,10 +42,10 @@
 
 | Implementation | Device | Preprocess (ms) | ORT Run (ms) | Postprocess (ms) | Total (ms) | FPS |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| Python | CPU | 1.99 | 141.82 | 0.80 | 144.57 | 6.92 |
-| Python | GPU | 1.89 | 12.39 | 0.77 | 15.20 | 65.77 |
-| C++ | CPU | 1.01 | 170.87 | 0.04 | 171.83 | 5.82 |
-| C++ | GPU | **0.99** | **9.56** | **0.04** | **10.57** | **94.58** 🚀 |
+| Python | CPU | 2.61 | 125.28 | 1.40 | 131.10 | 7.63 |
+| Python | GPU | 2.53 | 16.22 | 1.12 | 19.90 | 50.25 |
+| C++ | CPU | 0.91 | 207.67 | 0.06 | 208.67 | 4.79 |
+| C++ | GPU | **0.90** | **12.37** | **0.05** | **13.35** | **74.91** 🚀 |
 
 ---
 
@@ -55,36 +55,10 @@
 
 | Implementation | Device | Preprocess (ms) | ORT Run (ms) | Postprocess (ms) | Total (ms) | FPS |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| Python | CPU | 2.26 | 121.79 | 0.34 | 124.78 | 8.01 |
-| Python | GPU | 1.64 | **8.54** | 0.25 | 10.48 | 95.46 |
-| C++ | CPU | **0.82** | 143.46 | **0.03** | 144.41 | 6.92 |
-| C++ | GPU | 0.89 | 9.20 | 0.03 | **10.05** | **99.54** 🚀 |
-
----
-
-## Model: rf-detr-small.sim
-
-### Images
-
-| Implementation | Device | Preprocess (ms) | ORT Run (ms) | Postprocess (ms) | Total (ms) | FPS |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| Python | CPU | 2.72 | 112.10 | 0.30 | 114.95 | 8.70 |
-| Python | GPU | 4.14 | **32.22** | 0.18 | 36.30 | 27.55 |
-| C++ | CPU | 1.20 | 168.97 | 0.03 | 171.09 | 5.84 |
-| C++ | GPU | **1.00** | 32.67 | **0.03** | **33.59** | **29.77** 🚀 |
-
----
-
-## Model: rf-detr-small.sim_fp16
-
-### Images
-
-| Implementation | Device | Preprocess (ms) | ORT Run (ms) | Postprocess (ms) | Total (ms) | FPS |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
-| Python | CPU | 2.76 | 170.52 | 0.76 | 174.09 | 5.74 |
-| Python | GPU | 3.73 | 32.19 | 0.70 | 36.44 | 27.44 |
-| C++ | CPU | 1.29 | 331.91 | 0.04 | 333.02 | 3.00 |
-| C++ | GPU | **0.94** | **11.64** | **0.04** | **12.61** | **79.30** 🚀 |
+| Python | CPU | 2.64 | 118.49 | 0.54 | 122.16 | 8.19 |
+| Python | GPU | 2.54 | 18.93 | 0.41 | 21.86 | 45.75 |
+| C++ | CPU | 0.89 | 168.57 | 0.05 | 169.56 | 5.90 |
+| C++ | GPU | **0.87** | **12.31** | **0.05** | **13.23** | **75.58** 🚀 |
 
 ---
 

@@ -2,24 +2,17 @@ import numpy as np
 import random
 import sys
 import time
-from dataclasses import dataclass
-from typing import Optional, Union, NamedTuple
+import os
+from typing import Optional, Union, List
 from PIL import Image
 import cv2
 import onnxruntime as ort
 from .onnx_runtime import OnnxRuntimeSession
 from .utils import sigmoid, box_cxcywh_to_xywh
 
-
-@dataclass
-class Detection:
-    score: float
-    label: int
-    normalized_box: np.ndarray  # [x, y, w, h] normalized
-    unnormalized_box: np.ndarray  # [x, y, w, h] in pixels
-    mask: Optional[np.ndarray] = None
-
-
+# Add DetectionData to path
+sys.path.append(os.path.join(os.path.dirname(__file__), "..", "..", "libs", "DetectionData", "python", "modules"))
+from detection import Detection, BoundingBox, NormalizedBoundingBox
 
 DEFAULT_CONFIDENCE_THRESHOLD = 0.5
 DEFAULT_MAX_NUMBER_BOXES = 300
@@ -38,8 +31,8 @@ class RFDETRModel:
             model_path (str): Path to the ONNX model file.
             device (str): Device preference ("gpu" or "cpu").
         """
-        self.ort_session_ = OnnxRuntimeSession(model_path, device=device)
-        input_shape = self.ort_session_.get_input_shape()
+        self.ort_session = OnnxRuntimeSession(model_path, device=device)
+        input_shape = self.ort_session.get_input_shape()
         self.input_height, self.input_width = input_shape[2:]
         
         # Pre-convert normalization constants for speed
@@ -98,12 +91,6 @@ class RFDETRModel:
         Returns:
             list[Detection]: A list of Detection objects.
         """
-        # Get masks if instance segmentation
-        if len(outputs) == 3:  
-            masks = outputs[2]
-        else:
-            masks = None
-        
         # Apply sigmoid activation
         prob = sigmoid(outputs[1]) 
         
@@ -111,21 +98,20 @@ class RFDETRModel:
         scores = np.max(prob, axis=2).squeeze()
         labels = np.argmax(prob, axis=2).squeeze()
         sorted_idx = np.argsort(scores)[::-1]
-        scores = scores[sorted_idx][:max_number_boxes]
-        labels = labels[sorted_idx][:max_number_boxes]
-        boxes = outputs[0].squeeze()[sorted_idx][:max_number_boxes]
-        if masks is not None:
-            masks = masks.squeeze()[sorted_idx][:max_number_boxes]
+        
+        scores = scores[sorted_idx]
+        labels = labels[sorted_idx]
+        boxes = outputs[0].squeeze()[sorted_idx]
         
         # Filter detections based on the confidence threshold
         confidence_mask = scores > confidence_threshold
-        scores = scores[confidence_mask]
-        labels = labels[confidence_mask]
-        boxes = boxes[confidence_mask]
-        if masks is not None:
-            masks = masks[confidence_mask]
+        scores = scores[confidence_mask][:max_number_boxes]
+        labels = labels[confidence_mask][:max_number_boxes]
+        boxes = boxes[confidence_mask][:max_number_boxes]
         
         # Convert boxes from cxcywh to xywh format (normalized)
+        # Note: input boxes are already normalized cxcywh from the model
+        from .utils import box_cxcywh_to_xywh
         norm_boxes = box_cxcywh_to_xywh(boxes)
         
         # Calculate unnormalized boxes
@@ -133,25 +119,25 @@ class RFDETRModel:
         unnorm_boxes[..., [0, 2]] *= origin_width
         unnorm_boxes[..., [1, 3]] *= origin_height
         
-        # Resize the masks to the original image size if available
-        processed_masks = []
-        if masks is not None:
-            for i in range(len(masks)):
-                m = cv2.resize(masks[i], (origin_width, origin_height))
-                m = (m > 0).astype(np.uint8) * 255
-                processed_masks.append(m)
-        
         # Create list of Detection objects
         detections = []
         for i in range(len(scores)):
-            mask = processed_masks[i] if processed_masks else None
-            detections.append(Detection(
-                score=float(scores[i]),
-                label=int(labels[i]),
-                normalized_box=norm_boxes[i],
-                unnormalized_box=unnorm_boxes[i],
-                mask=mask
-            ))
+            det = Detection()
+            det.conf = float(scores[i])
+            det.class_id = int(labels[i])
+            det.normalized_box = NormalizedBoundingBox(
+                float(norm_boxes[i, 0]),
+                float(norm_boxes[i, 1]),
+                float(norm_boxes[i, 2]),
+                float(norm_boxes[i, 3])
+            )
+            det.box = BoundingBox(
+                int(unnorm_boxes[i, 0]),
+                int(unnorm_boxes[i, 1]),
+                int(unnorm_boxes[i, 2]),
+                int(unnorm_boxes[i, 3])
+            )
+            detections.append(det)
             
         return detections
 
@@ -162,7 +148,7 @@ class RFDETRModel:
         max_number_boxes: int = DEFAULT_MAX_NUMBER_BOXES
     ) -> tuple[list[Detection], dict[str, float]]:
         """
-        Predict bounding boxes and masks for a single image.
+        Predict bounding boxes for a single image.
         
         Args:
             image: Input image (OpenCV format BGR or PIL Image).
@@ -187,7 +173,7 @@ class RFDETRModel:
         
         # 2. Inference
         start_run = time.perf_counter()
-        outputs = self.ort_session_.run(input_tensor)
+        outputs = self.ort_session.run(input_tensor)
         end_run = time.perf_counter()
         
         # 3. Post-process
@@ -219,7 +205,7 @@ class RFDETRModel:
         save_image_path: str
     ) -> None:
         """
-        Draw bounding boxes, masks and class labels on the original image and save it.
+        Draw bounding boxes and class labels on the original image and save it.
 
         Args:
             image (np.ndarray): Original image (BGR).
@@ -227,10 +213,9 @@ class RFDETRModel:
             save_image_path (str): Path to save the result.
         """
         result = image.copy()
-        overlay = image.copy()
 
         # Generate a color for each unique label (BGR)
-        unique_labels = {det.label for det in detections}
+        unique_labels = {det.class_id for det in detections}
         label_colors = {
             label: (random.randint(0, 255),
                     random.randint(0, 255),
@@ -238,25 +223,14 @@ class RFDETRModel:
             for label in unique_labels
         }
 
-        # Draw masks on the overlay
-        for det in detections:
-            if det.mask is not None:
-                color = label_colors[det.label]
-                mask_bool = det.mask > 0
-                overlay[mask_bool] = color
-
-        # Blend the overlay with the original image
-        alpha = 0.5
-        cv2.addWeighted(overlay, alpha, result, 1 - alpha, 0, result)
-
         # Draw boxes and labels on the result
         for det in detections:
-            label = det.label
+            label = det.class_id
             color = label_colors[label]
-            box = det.unnormalized_box
+            box = det.box
             
-            # box is [x, y, w, h] float or int, convert to int for cv2
-            x, y, w, h = int(box[0]), int(box[1]), int(box[2]), int(box[3])
+            # box is BoundingBox object
+            x, y, w, h = box.x, box.y, box.width, box.height
             
             # Draw bounding box
             cv2.rectangle(result, (x, y), (x + w, y + h), color, 4)

@@ -1,15 +1,29 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <onnxruntime_cxx_api.h>
 #include <opencv2/opencv.hpp>
 #include <string>
 #include <vector>
 
+#define STRING(x) #x
+#define XSTRING(x) STRING(x)
+
 namespace rfdetr {
 
 /**
- * @brief Wrapper class for ONNX Runtime session management
+ * @brief Enum for ONNX Runtime execution providers.
+ */
+enum class Provider : std::uint8_t {
+  AUTO = 0,
+  TensorRT = 1,
+  CUDA = 2,
+  CPU = 3,
+};
+
+/**
+ * @brief Wrapper class for ONNX Runtime session management.
  *
  * Handles model loading, execution provider selection, and inference execution.
  * Uses RAII for automatic resource management.
@@ -17,29 +31,31 @@ namespace rfdetr {
 class OnnxRuntimeSession {
 public:
   /**
-   * @brief Initialize ONNX Runtime session with the best available provider
-   * @param modelPath Path to the ONNX model file
-   * @param device Device preference ("gpu" or "cpu")
-   * @throws std::runtime_error if model loading fails
+   * @brief Initialize ONNX Runtime session with the best available provider.
+   * @param model_path Path to the ONNX model file.
+   * @param device     Device preference ("gpu" or "cpu").
+   * @throws std::runtime_error if model loading fails.
    */
-  OnnxRuntimeSession(const std::string &modelPath,
-                     const std::string &device = "gpu");
+  explicit OnnxRuntimeSession(std::string_view model_path,
+                              std::string_view device = "gpu",
+                              Provider provider = Provider::AUTO);
 
   /**
-   * @brief Run inference on input data
-   * @param inputData Input image tensor (1, C, H, W)
-   * @param outputs Output tensors from the model
+   * @brief Run inference on input data.
+   * @param input_data Input image tensor (1, C, H, W).
+   * @param outputs    Output tensors from the model.
    */
-  void run(const cv::Mat &inputData, std::vector<cv::Mat> &outputs);
+  void run(const cv::Mat &input_data, std::vector<cv::Mat> &outputs);
 
   /**
-   * @brief Get the expected input shape of the model
-   * @return Vector containing input dimensions [batch, channels, height, width]
+   * @brief Get the expected input shape of the model.
+   * @return Vector containing input dimensions [batch, channels, height,
+   * width].
    */
-  std::vector<int64_t> getInputShape() const;
+  [[nodiscard]] auto getInputShape() const -> std::vector<int64_t>;
 
   /**
-   * @brief Perform a warmup run to initialize GPU/TensorRT resources
+   * @brief Perform a warmup run to initialize GPU/TensorRT resources.
    *
    * Highly recommended for GPU providers to avoid latency spikes on the first
    * inference.
@@ -47,40 +63,25 @@ public:
   void warmup();
 
   /**
-   * @brief Get the name of the input tensor
-   * @return Input tensor name
+   * @brief Get the name of the input tensor.
+   * @return Input tensor name.
    */
-  std::string getInputName() const;
+  [[nodiscard]] auto getInputName() const -> std::string;
 
 private:
   /**
-   * @brief Determine the best available execution providers
-   * @param device Device preference ("gpu" or "cpu")
-   * @return List of provider names in priority order
+   * @brief Determine the best available execution providers.
+   * @param device Device preference ("gpu" or "cpu").
+   * @return List of provider names in priority order.
    */
-  std::vector<std::string> getBestProviders(const std::string &device);
+  [[nodiscard]] auto _getBestProviders(std::string_view device)
+      -> std::vector<std::string>;
 
   /**
    * @brief Read and cache model input/output metadata from the session.
    * @throws std::runtime_error on ONNX metadata extraction failure.
    */
-  void cacheModelMetadata();
-
-  Ort::Env env_;
-  std::unique_ptr<Ort::Session> session_;
-
-  Ort::MemoryInfo memory_info_;
-  std::string active_provider_;
-
-  std::vector<int64_t> input_shape_;
-  std::string input_name_;
-  ONNXTensorElementDataType input_type_{ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT};
-
-  // output_names_ owns the string data; output_name_ptrs_ holds non-owning
-  // raw pointers into those strings for zero-alloc passing to Session::Run().
-  std::vector<std::string> output_names_;
-  std::vector<const char *> output_name_ptrs_;
-  size_t num_outputs_;
+  void _cacheModelMetadata();
 
   /**
    * @brief Create an input Ort::Value with the correct element type.
@@ -94,9 +95,34 @@ private:
    * @param fp16_buf  Buffer that owns the converted fp16 data (when needed).
    * @return Ort::Value ready for Session::Run().
    */
-  Ort::Value createInputTensor(const float *data_f32, size_t element_count,
-                               const std::vector<int64_t> &shape,
-                               std::vector<uint16_t> &fp16_buf);
+  [[nodiscard]] auto _createInputTensor(const float *data_f32,
+                                        size_t element_count,
+                                        const std::vector<int64_t> &shape,
+                                        std::vector<uint16_t> &fp16_buf)
+      -> Ort::Value;
+
+  std::string _my_name = "OnnxRuntimeSession";
+
+  Ort::Env _env;
+  std::unique_ptr<Ort::Session> _session;
+  Ort::MemoryInfo _memory_info;
+
+  Provider _try_provider;
+  std::string _active_provider;
+
+  std::vector<int64_t> _input_shape;
+  std::string _input_name;
+  ONNXTensorElementDataType _input_type{ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT};
+
+  // output_names_ owns the string data; output_name_ptrs_ holds non-owning
+  // raw pointers into those strings for zero-alloc passing to Session::Run().
+  std::vector<std::string> _output_names;
+  std::vector<const char *> _output_name_ptrs;
+  size_t _num_outputs{};
+
+  std::string _source_root = XSTRING(SOURCE_ROOT_RFDETR);
+
+  std::string _trt_cache_path = this->_source_root + "/models/trt_engines";
 };
 
 } // namespace rfdetr

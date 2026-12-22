@@ -35,7 +35,8 @@ bool parse_args(int argc, char **argv, Args &args) {
 
     if (arg == "--help" || arg == "-h") {
       return false;
-    } else if (arg == "--model" && i + 1 < argc) {
+    }
+    if (arg == "--model" && i + 1 < argc) {
       args.model_path = argv[++i];
     } else if (arg == "--image" && i + 1 < argc) {
       args.image_path = argv[++i];
@@ -48,7 +49,7 @@ bool parse_args(int argc, char **argv, Args &args) {
     } else if (arg == "--device" && i + 1 < argc) {
       args.device = argv[++i];
     } else {
-      std::cerr << "Unknown argument: " << arg << std::endl;
+      std::cerr << "Unknown argument: " << arg << '\n';
       return false;
     }
   }
@@ -74,19 +75,18 @@ int main(int argc, char **argv) {
   }
 
   try {
-    std::cout << "Initializing RF-DETR model..." << std::endl;
+    std::cout << "Initializing RF-DETR model..." << '\n';
     rfdetr::RFDETRModel model(args.model_path, args.device);
 
-    std::cout << "Loading image: " << args.image_path << std::endl;
+    std::cout << "Loading image: " << args.image_path << '\n';
     cv::Mat image = cv::imread(args.image_path);
     if (image.empty()) {
-      std::cerr << "Error: Could not load image: " << args.image_path
-                << std::endl;
+      std::cerr << "Error: Could not load image: " << args.image_path << '\n';
       return 1;
     }
 
-    std::cout << "Running inference..." << std::endl;
-    std::vector<rfdetr::Detection> detections;
+    std::cout << "Running inference..." << '\n';
+    std::vector<detectiondata::Detection> detections;
     rfdetr::Timings timings;
     model.predict(image, detections, timings, args.threshold, args.max_boxes);
 
@@ -100,24 +100,24 @@ int main(int argc, char **argv) {
     std::cout << "Postprocessing: " << timings.postprocess << " ms\n";
     std::cout << "---------------------------------\n";
     std::cout << "Processing (Pre+ORT+Post): " << processing_time << " ms\n";
-    std::cout << "Processing FPS:           " << (1000.0f / processing_time)
+    std::cout << "Processing FPS:           " << (1000.0F / processing_time)
               << "\n";
     std::cout << "---------------------------------\n";
     std::cout << "Total Latency (inc. I/O):  " << timings.total << " ms\n";
-    std::cout << "Total FPS:                " << (1000.0f / timings.total)
+    std::cout << "Total FPS:                " << (1000.0F / timings.total)
               << "\n";
     std::cout << "---------------------------------\n";
     std::cout << "Detections found: " << detections.size() << "\n";
 
-    std::cout << "Saving detections to: " << args.output_path << std::endl;
-    model.saveDetections(image, detections, args.output_path);
+    std::cout << "Saving detections to: " << args.output_path << '\n';
+    rfdetr::RFDETRModel::saveDetections(image, detections, args.output_path);
 
     std::cout << "Done!\n";
 
     return 0;
 
   } catch (const std::exception &e) {
-    std::cerr << "Error: " << e.what() << std::endl;
+    std::cerr << "Error: " << e.what() << '\n';
     return 1;
   }
 }

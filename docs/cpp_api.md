@@ -12,15 +12,16 @@ The C++ library lives in the `cpp/` directory and exposes a `rfdetr` namespace. 
 
 ### `Detection`
 
-Holds a single detected object.
+Holds a single detected object (from `detectiondata` namespace).
 
 ```cpp
 struct Detection {
-    float     score;              // Confidence score [0, 1]
-    int       label;              // Predicted class index
-    cv::Rect2f normalizedBox;     // [x, y, w, h] normalized to [0, 1]
-    cv::Rect2f unnormalizedBox;   // [x, y, w, h] in pixel coordinates
-    cv::Mat    mask;              // Binary segmentation mask (empty if detection-only)
+    BoundingBox           box;              // [x, y, w, h] in pixel coordinates
+    NormalizedBoundingBox normalized_box;   // [x, y, w, h] normalized to [0, 1]
+    float                 conf;             // Confidence score [0, 1]
+    int                   class_id;         // Predicted class index
+    int                   track_id;         // Track ID (-1 if not tracked)
+    bool                  is_tracked;       // Whether it is tracked
 };
 ```
 
@@ -33,8 +34,8 @@ Holds per-stage inference timing in milliseconds.
 ```cpp
 struct Timings {
     float preprocess   = 0.0f;  // Image resize + normalize
-    float ort_run       = 0.0f;  // ONNX Runtime execution
-    float postprocess  = 0.0f;  // Score filter + box decode + mask resize
+    float ortRun       = 0.0f;  // ONNX Runtime execution
+    float postprocess  = 0.0f;  // Score filter + box decode
     float total        = 0.0f;  // End-to-end wall time
 };
 ```
@@ -64,9 +65,9 @@ RFDETRModel(const std::string& modelPath,
 ### `predict`
 
 ```cpp
-void predict(const cv::Mat&           image,
-             std::vector<Detection>&  detections,
-             Timings&                 timings,
+void predict(const cv::Mat&                         image,
+             std::vector<detectiondata::Detection>& detections,
+             Timings&                               timings,
              float confidenceThreshold = 0.5f,
              int   maxNumberBoxes      = 300);
 ```
@@ -86,12 +87,12 @@ Runs end-to-end inference.
 ### `saveDetections`
 
 ```cpp
-void saveDetections(const cv::Mat&                  image,
-                    const std::vector<Detection>&   detections,
-                    const std::string&              savePath) const;
+void saveDetections(const cv::Mat&                                image,
+                    const std::vector<detectiondata::Detection>&   detections,
+                    const std::string&                            savePath) const;
 ```
 
-Draws bounding boxes, masks, and labels on the image and saves it.
+Draws bounding boxes and labels on the image and saves it.
 
 | Parameter | Description |
 |-----------|-------------|
@@ -150,7 +151,7 @@ int main() {
     model.predict(image, detections, timings, 0.5f, 300);
 
     std::cout << "Found " << detections.size() << " detections\n";
-    std::cout << "ORT run: " << timings.ort_run << " ms\n";
+    std::cout << "ORT run: " << timings.ortRun << " ms\n";
 
     model.saveDetections(image, detections, "output/result.jpg");
     return 0;

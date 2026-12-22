@@ -4,7 +4,7 @@ project(RFDETRONNX VERSION 1.0
                   DESCRIPTION "RF-DETR-ONNX"
                   LANGUAGES CXX)
 
-option(ENABLE_TESTS "Enable C++ tests" OFF)
+option(ENABLE_TESTS "Enable C++ tests" ON)
 option(ENABLE_BENCHMARKS "Enable C++ benchmarks" ON)
 option(ENABLE_EXAMPLES "Enable C++ examples" ON)
 

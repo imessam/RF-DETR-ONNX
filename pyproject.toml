@@ -20,7 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-export = ["rfdetr", "rfdetr[onnxexport]", "onnxconverter-common"]
+export = ["rfdetr", "rfdetr[onnxexport]", "onnxconverter-common", "onnxsim==0.4.36"]
 
 test = ["pytest>=9.0.2", "rfdetr"]
 

@@ -19,20 +19,7 @@ target_link_libraries(
   rfdetr_onnx
 )
 
-add_executable(
-  test_utils
-  ${CMAKE_CURRENT_LIST_DIR}/test_utils.cpp
-)
 
-target_include_directories(test_utils PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../include)
-
-target_link_libraries(
-  test_utils
-  PRIVATE
-  rfdetr_onnx
-  gtest
-  gtest_main
-)
 
 add_executable(
   test_model
@@ -41,14 +28,49 @@ add_executable(
 
 target_include_directories(test_model PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../include)
 
+target_compile_definitions(test_model PRIVATE
+  "SOURCE_ROOT_DETECTION=${CMAKE_CURRENT_LIST_DIR}/../../"
+)
+
 target_link_libraries(
   test_model
   PRIVATE
   rfdetr_onnx
-  gtest
-  gtest_main
+  GTest::gtest
+  GTest::gtest_main
 )
 
+set(TARGETS test_model generate_onnx)
+
+foreach(_target ${TARGETS})
+  target_compile_features(${_target} PUBLIC cxx_std_20)
+
+  # if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.24")
+  #     # Enable Warnings as Errors (Modern CMake 3.24+)
+  #     set_target_properties(${_target} PROPERTIES 
+  #         INTERFACE_COMPILE_WARNING_AS_ERROR ON
+  #     )
+  # else()
+  #     # Enable warnings as errors
+  #     target_compile_options(${_target} PRIVATE -Wall -Wextra -Werror)
+  # endif()
+
+   # Optional: Link Static Analysis (Clang-Tidy)
+  find_program(CLANG_TIDY_EXE NAMES "clang-tidy")
+  if(CLANG_TIDY_EXE)
+      set(CLANG_TIDY_ARGS
+          "${CLANG_TIDY_EXE}"
+          "--fix"
+          "--checks=-*,modernize*,cppcoreguidelines*,bugprone*,clang-analyzer*,concurrency*,google*,readability*,performance*,-bugprone-easily-swappable-parameters,-cppcoreguidelines-non-private-member-variables-in-classes"
+          "--header-filter=^(?!.*(onnxruntime|opencv)).*$"
+          "--extra-arg-before=--driver-mode=g++"
+      )
+      set_target_properties(${_target} PROPERTIES
+          CXX_CLANG_TIDY "${CLANG_TIDY_ARGS}"
+      )
+    endif()
+
+endforeach()
+
 include(GoogleTest)
-gtest_discover_tests(test_utils)
 gtest_discover_tests(test_model)

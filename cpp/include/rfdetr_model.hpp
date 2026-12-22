@@ -98,8 +98,9 @@ private:
                    float confidenceThreshold, int maxNumberBoxes);
 
   std::unique_ptr<OnnxRuntimeSession> ort_session_;
-  int input_height_;
-  int input_width_;
+  int input_channels_{3};
+  int input_height_{0};
+  int input_width_{0};
 
   static constexpr float MEANS[3] = {0.485f, 0.456f, 0.406f};
   static constexpr float STDS[3] = {0.229f, 0.224f, 0.225f};

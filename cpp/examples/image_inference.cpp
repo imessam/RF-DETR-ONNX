@@ -27,6 +27,7 @@ struct Args {
   float threshold = rfdetr::DEFAULT_CONFIDENCE_THRESHOLD;
   int max_boxes = rfdetr::DEFAULT_MAX_NUMBER_BOXES;
   std::string device = "gpu";
+  bool show_help = false;
 };
 
 bool parse_args(int argc, char **argv, Args &args) {
@@ -34,6 +35,7 @@ bool parse_args(int argc, char **argv, Args &args) {
     std::string arg = argv[i];
 
     if (arg == "--help" || arg == "-h") {
+      args.show_help = true;
       return false;
     } else if (arg == "--model" && i + 1 < argc) {
       args.model_path = argv[++i];
@@ -42,9 +44,19 @@ bool parse_args(int argc, char **argv, Args &args) {
     } else if (arg == "--output" && i + 1 < argc) {
       args.output_path = argv[++i];
     } else if (arg == "--threshold" && i + 1 < argc) {
-      args.threshold = std::stof(argv[++i]);
+      try {
+        args.threshold = std::stof(argv[++i]);
+      } catch (const std::exception &) {
+        std::cerr << "Error: invalid value for --threshold\n";
+        return false;
+      }
     } else if (arg == "--max_boxes" && i + 1 < argc) {
-      args.max_boxes = std::stoi(argv[++i]);
+      try {
+        args.max_boxes = std::stoi(argv[++i]);
+      } catch (const std::exception &) {
+        std::cerr << "Error: invalid value for --max_boxes\n";
+        return false;
+      }
     } else if (arg == "--device" && i + 1 < argc) {
       args.device = argv[++i];
     } else {
@@ -70,7 +82,7 @@ int main(int argc, char **argv) {
 
   if (!parse_args(argc, argv, args)) {
     print_usage(argv[0]);
-    return args.model_path.empty() ? 1 : 0;
+    return args.show_help ? 0 : 1;
   }
 
   try {
@@ -92,6 +104,9 @@ int main(int argc, char **argv) {
 
     float processing_time =
         timings.preprocess + timings.ort_run + timings.postprocess;
+    float processing_fps =
+        processing_time > 0.0f ? (1000.0f / processing_time) : 0.0f;
+    float total_fps = timings.total > 0.0f ? (1000.0f / timings.total) : 0.0f;
 
     std::cout << std::fixed << std::setprecision(2);
     std::cout << "\n--- Inference Results ---\n";
@@ -100,12 +115,10 @@ int main(int argc, char **argv) {
     std::cout << "Postprocessing: " << timings.postprocess << " ms\n";
     std::cout << "---------------------------------\n";
     std::cout << "Processing (Pre+ORT+Post): " << processing_time << " ms\n";
-    std::cout << "Processing FPS:           " << (1000.0f / processing_time)
-              << "\n";
+    std::cout << "Processing FPS:           " << processing_fps << "\n";
     std::cout << "---------------------------------\n";
     std::cout << "Total Latency (inc. I/O):  " << timings.total << " ms\n";
-    std::cout << "Total FPS:                " << (1000.0f / timings.total)
-              << "\n";
+    std::cout << "Total FPS:                " << total_fps << "\n";
     std::cout << "---------------------------------\n";
     std::cout << "Detections found: " << detections.size() << "\n";
 

@@ -1,6 +1,8 @@
 name: CI
 
 on:
+  push:
+    branches: [ main ]
   pull_request:
     branches: [ main ]
 
@@ -28,6 +30,6 @@ jobs:
       run: |
         bash tools/download_onnx.sh -v 1.21.0 -o libs/onnx
 
-    - name: Run accuracy tests
+    - name: Run unit and accuracy tests
       run: |
         bash tests/run_tests.sh -d cpu -o libs/onnx/onnxruntime-linux-x64-1.21.0

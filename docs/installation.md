@@ -22,8 +22,11 @@ cd rf-detr-onnx
 # Default install (GPU via onnxruntime-gpu)
 uv sync
 
-# With model export support
+# With model export support (Apache 2.0 models)
 uv sync --extra export
+
+# With RF-DETR+ export support (Atto, Femto, Pico, XLarge, 2XLarge — PML 1.0)
+uv sync --extra export-plus
 
 # With test support
 uv sync --extra test
@@ -54,9 +57,10 @@ pip install .
 With optional extras:
 
 ```bash
-pip install ".[export]"   # Model export from .pth checkpoints
-pip install ".[test]"     # Accuracy testing with pytest
-pip install ".[docs]"     # Build documentation locally
+pip install ".[export]"       # Model export (Apache 2.0 sizes)
+pip install ".[export-plus]"  # Model export including RF-DETR+ sizes (PML 1.0)
+pip install ".[test]"         # Unit & accuracy testing with pytest
+pip install ".[docs]"         # Build documentation locally
 ```
 
 !!! tip "CPU-only installation"
@@ -77,14 +81,17 @@ The C++ implementation requires:
 |------------|---------|-------|
 | CMake | ≥ 3.15 | Build system |
 | OpenCV | ≥ 4.x | Image processing |
-| ONNX Runtime C++ | ≥ 1.17 | Inference engine |
+| ONNX Runtime C++ | ≥ 1.17 | Inference engine (≥ 1.23.2 for compact CPU PE models) |
 
 ### Build
 
 ```bash
+# Optional: download ONNX Runtime C++ for Linux x64
+bash tools/download_onnx.sh -v 1.21.0 -d cpu -o libs/onnx
+
 cd cpp
 mkdir build && cd build
-cmake .. -DONNXRUNTIME_ROOT_DIR=/path/to/onnxruntime
+cmake .. -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT_DIR=/path/to/onnxruntime
 make -j$(nproc)
 ```
 
@@ -99,11 +106,7 @@ make -j$(nproc)
 Pre-converted ONNX models are available from:
 
 - **[Hugging Face](https://huggingface.co/PierreMarieCurie/rf-detr-onnx/tree/main)**: Download manually.
-- **Automatic download**: The benchmark script will download models automatically if none are found.
-
-```bash
-# Manual download helper
-bash tools/download_onnx.sh
-```
+- **Automatic download**: `benchmarks/run_benchmarks.sh` and `tests/run_tests.sh` download release models automatically if none are found in `models/`.
+- **Export directly from pretrained weights**: Run `uv run python tools/export_roboflow.py --model-type <size>`.
 
 Place model files in the `models/` directory (any subfolder is OK).

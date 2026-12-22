@@ -54,7 +54,7 @@ cd "$OUTPUT_DIR"
 
 # Download
 TEMP_TGZ="${FILENAME}.tgz"
-curl -L -o "$TEMP_TGZ" "$URL"
+curl -L -f -o "$TEMP_TGZ" "$URL"
 
 # Extract
 echo ">>> Extracting..."

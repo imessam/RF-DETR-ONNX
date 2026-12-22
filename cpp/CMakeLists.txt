@@ -4,6 +4,11 @@ project(RFDETRONNX VERSION 1.0
                   DESCRIPTION "RF-DETR-ONNX"
                   LANGUAGES CXX)
 
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  message(STATUS "Setting build type to 'Release' as none was specified.")
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build." FORCE)
+endif()
+
 option(ENABLE_TESTS "Enable C++ tests" OFF)
 option(ENABLE_BENCHMARKS "Enable C++ benchmarks" ON)
 option(ENABLE_EXAMPLES "Enable C++ examples" ON)

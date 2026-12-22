@@ -72,24 +72,28 @@ echo ">>> Syncing Python environment..."
 cd "$REPO_ROOT"
 uv sync --extra test
 
-# 0. Asset Check (Only single image as requested)
+# 0. Asset Check
 if [ ! -d "$ASSETS_DIR" ] || [ -z "$(ls -A "$ASSETS_DIR" 2>/dev/null)" ]; then
-    echo ">>> Downloading Single Test Asset..."
+    echo ">>> Downloading Default Test Asset..."
     mkdir -p "$ASSETS_DIR"
-    curl -o "$ASSETS_DIR/coco_1.jpg" http://images.cocodataset.org/val2017/000000000139.jpg
+    curl -L -f -o "$ASSETS_DIR/coco_1.jpg" https://images.cocodataset.org/val2017/000000000139.jpg
 else
-    # Keep only one image if many exist
-    FIRST_IMG=$(ls "$ASSETS_DIR" | head -n 1)
-    echo ">>> Using single asset: $FIRST_IMG"
-    find "$ASSETS_DIR" -type f ! -name "$FIRST_IMG" -delete
+    echo ">>> Using existing assets in $ASSETS_DIR"
 fi
 
-# 1. Build C++ Library & Tests
-echo ">>> Building C++ Library..."
+# 1. Build C++ Library & Run Unit Tests
+echo ">>> Building C++ Library (Release)..."
 cd "$REPO_ROOT/cpp"
 mkdir -p build && cd build
-cmake $CMAKE_ONNX_ARG -DENABLE_TESTS=ON ..
+cmake $CMAKE_ONNX_ARG -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=ON ..
 make -j$(nproc)
+
+echo ">>> Running C++ Unit Tests..."
+ctest --output-on-failure
+
+echo ">>> Running Python Unit Tests..."
+cd "$REPO_ROOT"
+uv run pytest python/tests/
 
 
 # 2. Manage Models (prefer root models/, else download)

@@ -128,9 +128,11 @@ OnnxRuntimeSession(const std::string& modelPath,
 
 | Method | Returns | Description |
 |--------|---------|-------------|
-| `run(input)` | `std::vector<cv::Mat>` | Run inference; returns output tensors as `cv::Mat` |
+| `run(input, outputs)` | `void` | Run inference; populates `std::vector<cv::Mat>& outputs` as `CV_32F` (converts FP16 outputs automatically) |
 | `getInputShape()` | `std::vector<int64_t>` | Expected input shape `[N, C, H, W]` |
 | `getInputName()` | `std::string` | Name of the input tensor |
+| `getOutputNames()` | `const std::vector<std::string>&` | Output tensor names in graph order |
+| `getActiveProvider()` | `std::string` | Active ONNX Runtime execution provider |
 
 ## Usage Example
 

@@ -52,6 +52,18 @@ public:
    */
   std::string getInputName() const;
 
+  /**
+   * @brief Get the names of all output tensors
+   * @return Vector of output tensor names in graph order
+   */
+  const std::vector<std::string> &getOutputNames() const;
+
+  /**
+   * @brief Get the active ONNX Runtime execution provider name
+   * @return Active execution provider name
+   */
+  std::string getActiveProvider() const;
+
 private:
   /**
    * @brief Determine the best available execution providers
@@ -66,7 +78,6 @@ private:
    */
   void cacheModelMetadata();
 
-  Ort::Env env_;
   std::unique_ptr<Ort::Session> session_;
 
   Ort::MemoryInfo memory_info_;
@@ -80,7 +91,7 @@ private:
   // raw pointers into those strings for zero-alloc passing to Session::Run().
   std::vector<std::string> output_names_;
   std::vector<const char *> output_name_ptrs_;
-  size_t num_outputs_;
+  size_t num_outputs_{0};
 
   /**
    * @brief Create an input Ort::Value with the correct element type.

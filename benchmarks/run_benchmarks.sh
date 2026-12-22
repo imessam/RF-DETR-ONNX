@@ -17,6 +17,7 @@ usage() {
     echo "  -s <float>  Sleep per image iteration (default: 0.1)"
     echo "  -v          Enable verbose per-iteration logging"
     echo "  -u <url>    URL to download ONNX zip if none found (default: $MODEL_ZIP_URL)"
+    echo "  -o <path>   ONNX Runtime root directory (optional)"
     echo "  -h          Show this help message"
     echo ""
     echo "Example:"
@@ -25,12 +26,13 @@ usage() {
 }
 
 # Parse CLI arguments
-while getopts "n:c:s:u:vh" opt; do
+while getopts "n:c:s:u:o:vh" opt; do
     case "$opt" in
         n) ITERATIONS=$OPTARG ;;
         c) COOLDOWN_SECONDS=$OPTARG ;;
         s) SLEEP_PER_IMAGE=$OPTARG ;;
         u) MODEL_ZIP_URL=$OPTARG ;;
+        o) ONNX_ROOT=$OPTARG ;;
         v) VERBOSE=1 ;;
         h) usage ;;
         *) usage ;;
@@ -44,6 +46,14 @@ IMAGES_DIR="benchmarks/assets/images"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BENCH_DIR="$REPO_ROOT/benchmarks"
 RESULTS_DIR="$BENCH_DIR/results"
+
+CMAKE_ONNX_ARG=""
+if [ -n "$ONNX_ROOT" ]; then
+    if [[ ! "$ONNX_ROOT" = /* ]]; then
+        ONNX_ROOT="$REPO_ROOT/$ONNX_ROOT"
+    fi
+    CMAKE_ONNX_ARG="-DONNXRUNTIME_ROOT_DIR=$ONNX_ROOT"
+fi
 
 VERBOSE_PY_ARG=""
 VERBOSE_CPP_ARG=""
@@ -87,17 +97,17 @@ fi
 if [ ! -d "$BENCH_DIR/assets/images" ]; then
     echo "1 >>> Downloading Benchmarking Assets..."
     mkdir -p "$BENCH_DIR/assets/images"
-    curl -o "$BENCH_DIR/assets/images/coco_1.jpg" http://images.cocodataset.org/val2017/000000000139.jpg
-    curl -o "$BENCH_DIR/assets/images/coco_2.jpg" http://images.cocodataset.org/val2017/000000000285.jpg
-    curl -o "$BENCH_DIR/assets/images/coco_3.jpg" http://images.cocodataset.org/val2017/000000000632.jpg
+    curl -L -f -o "$BENCH_DIR/assets/images/coco_1.jpg" https://images.cocodataset.org/val2017/000000000139.jpg
+    curl -L -f -o "$BENCH_DIR/assets/images/coco_2.jpg" https://images.cocodataset.org/val2017/000000000285.jpg
+    curl -L -f -o "$BENCH_DIR/assets/images/coco_3.jpg" https://images.cocodataset.org/val2017/000000000632.jpg
 fi
 
 # 2. Build C++ Library & Benchmark
-echo "2 >>> Building C++ Library..."
+echo "2 >>> Building C++ Library (Release)..."
 cd "$REPO_ROOT/cpp"
 mkdir -p build
 cd build
-cmake .. -DENABLE_BENCHMARKS=ON
+cmake .. $CMAKE_ONNX_ARG -DCMAKE_BUILD_TYPE=Release -DENABLE_BENCHMARKS=ON
 make -j$(nproc)
 
 

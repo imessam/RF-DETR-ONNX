@@ -12,8 +12,11 @@
 *.tgz
 
 *.egg-info
+__pycache__/
+.pytest_cache/
 .vscode/
 build/
+libs/
 .cache/
 .venv/
 site/

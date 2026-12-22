@@ -1,8 +1,6 @@
-#define STRING(x) #x
-#define XSTRING(x) STRING(x)
-
 #include "rfdetr_model.hpp"
 #include "utils.hpp"
+#include <filesystem>
 #include <iostream>
 #include <string>
 
@@ -18,18 +16,21 @@ void print_usage(const char *program_name) {
          "../output/output.mp4)\n"
       << "  --threshold FLOAT   Confidence threshold (default: 0.5)\n"
       << "  --max_boxes INT     Maximum number of boxes (default: 300)\n"
+      << "  --max_frames INT    Optional max frames to process (0 = all, "
+         "default: 0)\n"
       << "  --device STRING     Device to use: 'gpu' or 'cpu' (default: gpu)\n"
       << "  --help              Show this help message\n";
 }
 
 struct Args {
-  std::string _source_root = XSTRING(SOURCE_ROOT_DETECTION);
   std::string model_path;
   std::string video_path;
-  std::string output_path = _source_root + "/output/output.mp4";
+  std::string output_path = "../output/output.mp4";
   float threshold = rfdetr::DEFAULT_CONFIDENCE_THRESHOLD;
   int max_boxes = rfdetr::DEFAULT_MAX_NUMBER_BOXES;
+  size_t max_frames = 0; // 0 = process entire video
   std::string device = "gpu";
+  bool show_help = false;
 };
 
 bool parse_args(int argc, char **argv, Args &args) {
@@ -37,6 +38,7 @@ bool parse_args(int argc, char **argv, Args &args) {
     std::string arg = argv[i];
 
     if (arg == "--help" || arg == "-h") {
+      args.show_help = true;
       return false;
     } else if (arg == "--model" && i + 1 < argc) {
       args.model_path = argv[++i];
@@ -45,9 +47,26 @@ bool parse_args(int argc, char **argv, Args &args) {
     } else if (arg == "--output" && i + 1 < argc) {
       args.output_path = argv[++i];
     } else if (arg == "--threshold" && i + 1 < argc) {
-      args.threshold = std::stof(argv[++i]);
+      try {
+        args.threshold = std::stof(argv[++i]);
+      } catch (const std::exception &) {
+        std::cerr << "Error: invalid value for --threshold\n";
+        return false;
+      }
     } else if (arg == "--max_boxes" && i + 1 < argc) {
-      args.max_boxes = std::stoi(argv[++i]);
+      try {
+        args.max_boxes = std::stoi(argv[++i]);
+      } catch (const std::exception &) {
+        std::cerr << "Error: invalid value for --max_boxes\n";
+        return false;
+      }
+    } else if (arg == "--max_frames" && i + 1 < argc) {
+      try {
+        args.max_frames = static_cast<size_t>(std::stoull(argv[++i]));
+      } catch (const std::exception &) {
+        std::cerr << "Error: invalid value for --max_frames\n";
+        return false;
+      }
     } else if (arg == "--device" && i + 1 < argc) {
       args.device = argv[++i];
     } else {
@@ -73,7 +92,7 @@ int main(int argc, char **argv) {
 
   if (!parse_args(argc, argv, args)) {
     print_usage(argv[0]);
-    return args.model_path.empty() && args.video_path.empty() ? 1 : 0;
+    return args.show_help ? 0 : 1;
   }
 
   try {
@@ -94,9 +113,19 @@ int main(int argc, char **argv) {
       fps = 30.0;
     }
 
+    std::filesystem::path out_p(args.output_path);
+    if (out_p.has_parent_path() && !out_p.parent_path().empty()) {
+      std::filesystem::create_directories(out_p.parent_path());
+    }
+
     int fourcc = cv::VideoWriter::fourcc('a', 'v', 'c', '1');
     cv::VideoWriter writer(args.output_path, fourcc, fps,
                            cv::Size(width, height));
+    if (!writer.isOpened()) {
+      // Fallback to widely supported MPEG-4 codec when H.264 encoder is absent
+      fourcc = cv::VideoWriter::fourcc('m', 'p', '4', 'v');
+      writer.open(args.output_path, fourcc, fps, cv::Size(width, height));
+    }
     if (!writer.isOpened()) {
       std::cerr << "Error: Could not open output video: " << args.output_path
                 << std::endl;
@@ -113,7 +142,7 @@ int main(int argc, char **argv) {
       model.predict(frame, detections, timings, args.threshold, args.max_boxes);
 
       cv::Mat annotated;
-      double current_fps = 1000.0 / timings.total;
+      double current_fps = timings.total > 0.0f ? (1000.0 / timings.total) : 0.0;
       rfdetr::drawDetections(frame, detections, annotated, current_fps);
       writer.write(annotated);
 
@@ -123,10 +152,10 @@ int main(int argc, char **argv) {
         std::cout << "  - PRE:   " << timings.preprocess << " ms" << std::endl;
         std::cout << "  - ORT:   " << timings.ort_run << " ms" << std::endl;
         std::cout << "  - POST:  " << timings.postprocess << " ms" << std::endl;
-        std::cout << "  - TOTAL: " << timings.total << " ms ("
-                  << (1000.0 / timings.total) << " FPS)" << std::endl;
+        std::cout << "  - TOTAL: " << timings.total << " ms (" << current_fps
+                  << " FPS)" << std::endl;
       }
-      if (frame_count == 1000) {
+      if (args.max_frames > 0 && frame_count >= args.max_frames) {
         break;
       }
     }

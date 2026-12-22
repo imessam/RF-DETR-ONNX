@@ -72,24 +72,28 @@ echo ">>> Syncing Python environment..."
 cd "$REPO_ROOT"
 uv sync --extra test
 
-# 0. Asset Check (Only single image as requested)
+# 0. Asset Check
 if [ ! -d "$ASSETS_DIR" ] || [ -z "$(ls -A "$ASSETS_DIR" 2>/dev/null)" ]; then
-    echo ">>> Downloading Single Test Asset..."
+    echo ">>> Downloading Default Test Asset..."
     mkdir -p "$ASSETS_DIR"
-    curl -o "$ASSETS_DIR/coco_1.jpg" http://images.cocodataset.org/val2017/000000000139.jpg
+    curl -L -f -o "$ASSETS_DIR/coco_1.jpg" https://images.cocodataset.org/val2017/000000000139.jpg
 else
-    # Keep only one image if many exist
-    FIRST_IMG=$(ls "$ASSETS_DIR" | head -n 1)
-    echo ">>> Using single asset: $FIRST_IMG"
-    find "$ASSETS_DIR" -type f ! -name "$FIRST_IMG" -delete
+    echo ">>> Using existing assets in $ASSETS_DIR"
 fi
 
-# 1. Build C++ Library & Tests
-echo ">>> Building C++ Library..."
+# 1. Build C++ Library & Run Unit Tests
+echo ">>> Building C++ Library (Release)..."
 cd "$REPO_ROOT/cpp"
 mkdir -p build && cd build
-cmake $CMAKE_ONNX_ARG -DENABLE_TESTS=ON ..
+cmake $CMAKE_ONNX_ARG -DCMAKE_BUILD_TYPE=Release -DENABLE_TESTS=ON ..
 make -j$(nproc)
+
+echo ">>> Running C++ Unit Tests..."
+ctest --output-on-failure
+
+echo ">>> Running Python Unit Tests..."
+cd "$REPO_ROOT"
+uv run pytest python/tests/
 
 
 # 2. Manage Models (prefer root models/, else download)
@@ -100,9 +104,9 @@ ONNX_DIR="$MODELS_DIR/onnx"
 
 mkdir -p "$TORCH_DIR" "$ONNX_DIR"
 
-# Check if models exist (recursive under root models)
-TORCH_MODEL=$(find "$MODELS_DIR" -type f -name "*.pth" 2>/dev/null | head -n 1)
-ONNX_MODEL=$(find "$MODELS_DIR" -type f -name "*.onnx" 2>/dev/null | head -n 1)
+# Check if models exist (recursive under root models, sorted for determinism)
+TORCH_MODEL=$(find "$MODELS_DIR" -type f -name "*.pth" 2>/dev/null | sort | head -n 1)
+ONNX_MODEL=$(find "$MODELS_DIR" -type f -name "*.onnx" 2>/dev/null | sort | head -n 1)
 
 # PTH Model Download
 if [ -z "$TORCH_MODEL" ]; then
@@ -112,7 +116,7 @@ if [ -z "$TORCH_MODEL" ]; then
     if curl -L -f -o "$ZIP_PATH" "$MODEL_PTH_URL"; then
         echo ">>> Extracting..."
         unzip -q "$ZIP_PATH" -d "$TORCH_DIR"
-        TORCH_MODEL=$(find "$MODELS_DIR" -type f -name "*.pth" 2>/dev/null | head -n 1)
+        TORCH_MODEL=$(find "$MODELS_DIR" -type f -name "*.pth" 2>/dev/null | sort | head -n 1)
     else
         echo "⚠️ Warning: Failed to download PTH model from $MODEL_PTH_URL"
     fi
@@ -127,27 +131,47 @@ if [ -z "$ONNX_MODEL" ]; then
     if curl -L -f -o "$ZIP_PATH" "$MODEL_ONNX_URL"; then
         echo ">>> Extracting..."
         unzip -q "$ZIP_PATH" -d "$ONNX_DIR"
-        ONNX_MODEL=$(find "$MODELS_DIR" -type f -name "*.onnx" 2>/dev/null | head -n 1)
+        ONNX_MODEL=$(find "$MODELS_DIR" -type f -name "*.onnx" 2>/dev/null | sort | head -n 1)
     else
         echo "⚠️ Warning: Failed to download ONNX model from $MODEL_ONNX_URL"
     fi
     rm -rf "$TEMP_DIR"
 fi
 
-
+# Pair the chosen .pth model with its matching .onnx model (preferring FP32)
+if [ -n "$TORCH_MODEL" ]; then
+    TORCH_STEM=$(basename "$TORCH_MODEL" .pth)
+    MATCHING_ONNX=$(find "$MODELS_DIR" -type f -name "${TORCH_STEM}*.onnx" ! -name "*fp16*" 2>/dev/null | sort | head -n 1)
+    if [ -z "$MATCHING_ONNX" ]; then
+        MATCHING_ONNX=$(find "$MODELS_DIR" -type f -name "${TORCH_STEM}*.onnx" 2>/dev/null | sort | head -n 1)
+    fi
+    if [ -n "$MATCHING_ONNX" ]; then
+        ONNX_MODEL="$MATCHING_ONNX"
+    fi
+fi
 
 if [ -z "$TORCH_MODEL" ] || [ -z "$ONNX_MODEL" ]; then
     echo "❌ Error: Required models (.pth and .onnx) not found."
     exit 1
 fi
 
-echo ">>> Using Torch model: $TORCH_MODEL"
-echo ">>> Using ONNX model: $ONNX_MODEL"
+# Infer --model-type from checkpoint filename (longest match first)
+TORCH_LOWER=$(basename "$TORCH_MODEL" | tr '[:upper:]' '[:lower:]')
+MODEL_TYPE="nano"
+for candidate in seg-2xlarge seg-xlarge seg-large seg-medium seg-small seg-nano seg-preview keypoint-preview 2xlarge xlarge large medium small nano base pico femto atto; do
+    if [[ "$TORCH_LOWER" == *"$candidate"* ]]; then
+        MODEL_TYPE="$candidate"
+        break
+    fi
+done
+
+echo ">>> Using Torch model: $TORCH_MODEL (model-type: $MODEL_TYPE)"
+echo ">>> Using ONNX model:  $ONNX_MODEL"
 
 # 3. Generate Reference (Torch)
 echo ">>> Generating Torch Reference..."
 cd "$REPO_ROOT"
-uv run python tests/generate_reference.py --weights "$TORCH_MODEL" --assets_dir "$ASSETS_DIR" --output_dir "$RESULTS_DIR/reference" --device "$DEVICE"
+uv run python tests/generate_reference.py --weights "$TORCH_MODEL" --model-type "$MODEL_TYPE" --assets_dir "$ASSETS_DIR" --output_dir "$RESULTS_DIR/reference" --device "$DEVICE"
 
 # 4. Generate Python ONNX Results
 echo ">>> Generating Python ONNX results..."

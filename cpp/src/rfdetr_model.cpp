@@ -2,11 +2,26 @@
 #include "logger.hpp"
 #include "utils.hpp"
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
+#include <filesystem>
+#include <stdexcept>
 
 namespace rfdetr {
+
+namespace {
+
+std::string to_lower_copy(std::string s) {
+  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return s;
+}
+
+} // namespace
 
 RFDETRModel::RFDETRModel(const std::string &model_path,
                          const std::string &device) {
@@ -15,11 +30,19 @@ RFDETRModel::RFDETRModel(const std::string &model_path,
   this->ort_session_ = std::make_unique<OnnxRuntimeSession>(model_path, device);
 
   auto input_shape = this->ort_session_->getInputShape();
+  if (input_shape.size() != 4 || input_shape[2] <= 0 || input_shape[3] <= 0) {
+    throw std::runtime_error(
+        "Model input must have 4D NCHW shape with static positive spatial "
+        "dimensions");
+  }
+  this->input_channels_ =
+      (input_shape[1] > 0) ? static_cast<int>(input_shape[1]) : 3;
   this->input_height_ = static_cast<int>(input_shape[2]);
   this->input_width_ = static_cast<int>(input_shape[3]);
 
   LOG_INFO("Model resolution: " << this->input_width_ << "x"
-                                << this->input_height_);
+                                << this->input_height_ << " (C="
+                                << this->input_channels_ << ")");
 
   this->warmup();
 }
@@ -27,42 +50,74 @@ RFDETRModel::RFDETRModel(const std::string &model_path,
 void RFDETRModel::warmup() { this->ort_session_->warmup(); }
 
 void RFDETRModel::preprocess(const cv::Mat &image, cv::Mat &output) {
+  if (image.empty()) {
+    throw std::invalid_argument("Input image is empty");
+  }
+
+  const int plane_size = this->input_height_ * this->input_width_;
+  int dims[] = {1, this->input_channels_, this->input_height_,
+                this->input_width_};
+  output.create(4, dims, CV_32F);
+  float *out_ptr = output.ptr<float>();
+
+  if (this->input_channels_ == 1) {
+    cv::Mat gray;
+    if (image.channels() == 1) {
+      gray = image;
+    } else if (image.channels() == 4) {
+      cv::cvtColor(image, gray, cv::COLOR_BGRA2GRAY);
+    } else {
+      cv::cvtColor(image, gray, cv::COLOR_BGR2GRAY);
+    }
+
+    cv::Mat resized;
+    cv::resize(gray, resized, cv::Size(this->input_width_, this->input_height_));
+
+    cv::Mat plane(this->input_height_, this->input_width_, CV_32F, out_ptr);
+    const double scale = 1.0 / (255.0 * this->STDS[0]);
+    const double shift = -static_cast<double>(this->MEANS[0]) / this->STDS[0];
+    resized.convertTo(plane, CV_32F, scale, shift);
+    return;
+  }
+
   cv::Mat rgb;
-  cv::cvtColor(image, rgb, cv::COLOR_BGR2RGB);
+  if (image.channels() == 3) {
+    cv::cvtColor(image, rgb, cv::COLOR_BGR2RGB);
+  } else if (image.channels() == 4) {
+    cv::cvtColor(image, rgb, cv::COLOR_BGRA2RGB);
+  } else if (image.channels() == 1) {
+    cv::cvtColor(image, rgb, cv::COLOR_GRAY2RGB);
+  } else {
+    throw std::invalid_argument("Unsupported input image channel count");
+  }
 
   cv::Mat resized;
   cv::resize(rgb, resized, cv::Size(this->input_width_, this->input_height_));
 
-  const int plane_size = this->input_height_ * this->input_width_;
+  // Single-pass HWC uint8 RGB -> CHW ImageNet-normalized float32 directly into
+  // `output` (avoids float_rgb + cv::split temporary allocations).
+  float *r_dst = out_ptr;
+  float *g_dst = out_ptr + plane_size;
+  float *b_dst = out_ptr + 2 * plane_size;
 
-  cv::Mat float_rgb;
-  resized.convertTo(float_rgb, CV_32FC3, 1.0 / 255.0);
+  const float r_scale = 1.0f / (255.0f * this->STDS[0]);
+  const float g_scale = 1.0f / (255.0f * this->STDS[1]);
+  const float b_scale = 1.0f / (255.0f * this->STDS[2]);
+  const float r_bias = -this->MEANS[0] / this->STDS[0];
+  const float g_bias = -this->MEANS[1] / this->STDS[1];
+  const float b_bias = -this->MEANS[2] / this->STDS[2];
 
-  cv::Mat channels[3];
-  cv::split(float_rgb, channels);
-
-  // Normalize using ImageNet statistics (Mean/StdDev) to match training
-  // distribution. Then transform memory layout from HWC (OpenCV style) to CHW
-  // (ONNX style). memcpy copies each color plane (R, G, B) into a single,
-  // contiguous memory row.
-  //
-  // Thread-safety: thread_local gives each thread its own buffer so concurrent
-  // calls to predict() never race. resize() is a no-op after the first call on
-  // a given thread (same model dimensions), so there is no per-frame alloc.
-  thread_local std::vector<float> local_buffer;
-  local_buffer.resize(3 * plane_size);
-  float *buf_ptr = local_buffer.data();
-  for (int c = 0; c < 3; ++c) {
-    channels[c] = (channels[c] - this->MEANS[c]) / this->STDS[c];
-    std::memcpy(buf_ptr + c * plane_size, channels[c].data,
-                plane_size * sizeof(float));
+  for (int y = 0; y < this->input_height_; ++y) {
+    const uint8_t *row = resized.ptr<uint8_t>(y);
+    const int row_offset = y * this->input_width_;
+    for (int x = 0; x < this->input_width_; ++x) {
+      const int dst_idx = row_offset + x;
+      const int src_idx = 3 * x;
+      r_dst[dst_idx] = static_cast<float>(row[src_idx + 0]) * r_scale + r_bias;
+      g_dst[dst_idx] = static_cast<float>(row[src_idx + 1]) * g_scale + g_bias;
+      b_dst[dst_idx] = static_cast<float>(row[src_idx + 2]) * b_scale + b_bias;
+    }
   }
-
-  // Wrap buffer as cv::Mat with 4 dimensions: [Batch, Channels, Height, Width].
-  // .clone() copies the data into an owning Mat so that `output` remains valid
-  // if the thread_local buffer is reused on the next predict() call.
-  int dims[] = {1, 3, this->input_height_, this->input_width_};
-  output = cv::Mat(4, dims, CV_32F, local_buffer.data()).clone();
 }
 
 void RFDETRModel::postProcess(const std::vector<cv::Mat> &outputs,
@@ -72,28 +127,69 @@ void RFDETRModel::postProcess(const std::vector<cv::Mat> &outputs,
                               int max_number_boxes) {
   detections.clear();
 
-  cv::Mat boxes = outputs[0];
-  cv::Mat logits = outputs[1];
+  if (max_number_boxes <= 0) {
+    return;
+  }
+  if (outputs.size() < 2) {
+    throw std::runtime_error(
+        "Expected at least 2 model outputs (boxes and logits)");
+  }
+
+  // Resolve boxes, logits, and optional 4D masks by output name with
+  // positional fallback (supports standard, renamed, or multi-head models).
+  const auto &output_names = this->ort_session_->getOutputNames();
+  int boxes_idx = -1;
+  int logits_idx = -1;
+  int masks_idx = -1;
+
+  for (size_t i = 0; i < output_names.size() && i < outputs.size(); ++i) {
+    std::string lname = to_lower_copy(output_names[i]);
+    if (boxes_idx < 0 &&
+        (lname == "dets" || lname == "pred_boxes" || lname == "boxes")) {
+      boxes_idx = static_cast<int>(i);
+    } else if (logits_idx < 0 &&
+               (lname == "labels" || lname == "pred_logits" ||
+                lname == "logits")) {
+      logits_idx = static_cast<int>(i);
+    } else if (masks_idx < 0 &&
+               (lname == "masks" || lname == "pred_masks")) {
+      masks_idx = static_cast<int>(i);
+    }
+  }
+
+  if (boxes_idx < 0)
+    boxes_idx = 0;
+  if (logits_idx < 0)
+    logits_idx = (boxes_idx != 1) ? 1 : 0;
+
+  cv::Mat boxes = outputs[boxes_idx];
+  cv::Mat logits = outputs[logits_idx];
   cv::Mat masks;
 
-  if (outputs.size() > 2) {
+  if (masks_idx >= 0 && outputs[masks_idx].dims == 4) {
+    masks = outputs[masks_idx];
+  } else if (masks_idx < 0 && outputs.size() >= 3 && outputs[2].dims == 4) {
     masks = outputs[2];
+  }
+
+  if (boxes.dims < 3 || logits.dims < 3) {
+    throw std::runtime_error(
+        "Expected 3D boxes and logits tensors [batch, num_queries, dim]");
   }
 
   boxes = boxes.reshape(1, {boxes.size[1], boxes.size[2]});
   logits = logits.reshape(1, {logits.size[1], logits.size[2]});
 
-  int num_detections = boxes.rows;
+  int num_detections = std::min(boxes.rows, logits.rows);
   int num_classes = logits.cols;
+  if (num_detections <= 0 || num_classes <= 0 || boxes.cols < 4) {
+    return;
+  }
 
   // Find the highest-scoring class per detection.
   // Optimization: since sigmoid is monotonic, the max logit equals the max
   // probability. We find the max logit with a single linear scan per row and
   // only apply sigmoid to that value, avoiding num_classes sigmoid calls.
-  //
-  // Thread-safety: thread_local scratch vectors avoid per-frame heap
-  // allocations. Each thread has its own copies; resize() is O(1) when the
-  // capacity is already sufficient (common case for a fixed model output size).
   thread_local std::vector<float> scores;
   thread_local std::vector<int> labels;
   thread_local std::vector<int> indices;
@@ -111,14 +207,13 @@ void RFDETRModel::postProcess(const std::vector<cv::Mat> &outputs,
         max_idx = j;
       }
     }
-    scores[i] = 1.0f / (1.0f + std::exp(-max_logit));
+    float clamped = std::clamp(max_logit, -88.0f, 88.0f);
+    scores[i] = 1.0f / (1.0f + std::exp(-clamped));
     labels[i] = max_idx;
     indices[i] = i;
   }
 
-  // Partial sort: O(N log K) vs O(N log N) full sort — significant when
-  // max_number_boxes (K) is much smaller than num_detections (N, typically
-  // 300).
+  // Partial sort: O(N log K) vs O(N log N) full sort.
   int num_to_keep = std::min(max_number_boxes, num_detections);
   std::partial_sort(indices.begin(), indices.begin() + num_to_keep,
                     indices.begin() + num_detections,
@@ -151,12 +246,11 @@ void RFDETRModel::postProcess(const std::vector<cv::Mat> &outputs,
                            w * origin_width, h * origin_height};
 
     // Process mask if available
-    if (!masks.empty()) {
+    if (!masks.empty() && masks.dims == 4) {
       int maskHeight = masks.size[2];
       int maskWidth = masks.size[3];
 
-      if (idx < masks.size[1]) {
-        // Wrap mask (1, maskH, maskW)
+      if (idx < masks.size[1] && maskHeight > 0 && maskWidth > 0) {
         int maskDims[] = {maskHeight, maskWidth};
         cv::Mat maskRaw(2, maskDims, CV_32F,
                         const_cast<float *>(masks.ptr<float>(0, idx)));
@@ -178,6 +272,10 @@ void RFDETRModel::predict(const cv::Mat &image,
                           std::vector<Detection> &detections, Timings &timings,
                           float confidence_threshold, int max_number_boxes) {
   auto start_total = std::chrono::high_resolution_clock::now();
+
+  if (image.empty()) {
+    throw std::invalid_argument("Input image is empty");
+  }
 
   int origin_height = image.rows;
   int origin_width = image.cols;
@@ -216,7 +314,14 @@ void RFDETRModel::saveDetections(const cv::Mat &image,
                                  const std::string &save_path) const {
   cv::Mat result;
   drawDetections(image, detections, result);
-  cv::imwrite(save_path, result);
+
+  std::filesystem::path p(save_path);
+  if (p.has_parent_path() && !p.parent_path().empty()) {
+    std::filesystem::create_directories(p.parent_path());
+  }
+  if (!cv::imwrite(save_path, result)) {
+    throw std::runtime_error("Failed to save annotated image to: " + save_path);
+  }
 }
 
 } // namespace rfdetr

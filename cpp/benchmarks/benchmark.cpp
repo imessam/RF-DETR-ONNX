@@ -1,6 +1,7 @@
 #include "rfdetr_model.hpp"
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -10,6 +11,30 @@
 #include <vector>
 
 namespace fs = std::filesystem;
+
+namespace {
+
+std::string jsonEscape(const std::string &s) {
+  std::string out;
+  out.reserve(s.size());
+  for (char c : s) {
+    if (c == '\\')
+      out += "\\\\";
+    else if (c == '"')
+      out += "\\\"";
+    else if (c == '\n')
+      out += "\\n";
+    else if (c == '\r')
+      out += "\\r";
+    else if (c == '\t')
+      out += "\\t";
+    else
+      out += c;
+  }
+  return out;
+}
+
+} // namespace
 
 struct Stats {
   float mean;
@@ -23,12 +48,19 @@ Stats calculateStats(std::vector<float> times) {
   if (times.empty())
     return {0, 0, 0, 0, 0};
 
-  float sum = std::accumulate(times.begin(), times.end(), 0.0f);
-  float mean = sum / times.size();
+  double sum = 0.0;
+  for (float t : times)
+    sum += static_cast<double>(t);
+  double mean = sum / static_cast<double>(times.size());
 
-  float sq_sum =
-      std::inner_product(times.begin(), times.end(), times.begin(), 0.0f);
-  float std = std::sqrt(sq_sum / times.size() - mean * mean);
+  // Numerically stable two-pass variance prevents negative rounding -> NaN
+  double var_sum = 0.0;
+  for (float t : times) {
+    double diff = static_cast<double>(t) - mean;
+    var_sum += diff * diff;
+  }
+  float std_val =
+      static_cast<float>(std::sqrt(std::max(0.0, var_sum / times.size())));
 
   auto [min_it, max_it] = std::minmax_element(times.begin(), times.end());
   float min_val = *min_it;
@@ -39,18 +71,19 @@ Stats calculateStats(std::vector<float> times) {
   float median;
   size_t size = times.size();
   if (size % 2 == 0) {
-    median = (times[size / 2 - 1] + times[size / 2]) / 2;
+    median = (times[size / 2 - 1] + times[size / 2]) / 2.0f;
   } else {
     median = times[size / 2];
   }
 
-  return {mean, median, std, min_val, max_val};
+  return {static_cast<float>(mean), median, std_val, min_val, max_val};
 }
 
 int main(int argc, char **argv) {
   if (argc < 4) {
     std::cerr << "Usage: " << argv[0]
-              << " <model_path> <input_path> <device> [iterations]"
+              << " <model_path> <input_path> <device> [iterations] "
+                 "[sleep_sec] [verbose]"
               << std::endl;
     return 1;
   }
@@ -71,14 +104,19 @@ int main(int argc, char **argv) {
 
   // Check if input is a directory, video, or image
   if (fs::is_directory(inputPath)) {
+    std::vector<fs::path> paths;
     for (const auto &entry : fs::directory_iterator(inputPath)) {
       std::string ext = entry.path().extension().string();
       std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
-      if (ext == ".jpg" || ext == ".jpeg" || ext == ".png") {
-        cv::Mat img = cv::imread(entry.path().string());
-        if (!img.empty())
-          images.push_back(img);
+      if (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".bmp") {
+        paths.push_back(entry.path());
       }
+    }
+    std::sort(paths.begin(), paths.end());
+    for (const auto &p : paths) {
+      cv::Mat img = cv::imread(p.string());
+      if (!img.empty())
+        images.push_back(img);
     }
     if (images.empty()) {
       std::cerr << "Error: No images found in directory " << inputPath
@@ -101,6 +139,11 @@ int main(int argc, char **argv) {
       count++;
     }
     cap.release();
+    if (images.empty()) {
+      std::cerr << "Error: No frames could be read from video " << inputPath
+                << std::endl;
+      return 1;
+    }
     std::cout << "Loaded " << images.size() << " frames from video."
               << std::endl;
   } else {
@@ -153,14 +196,15 @@ int main(int argc, char **argv) {
   auto ort_stats = calculateStats(ort_times);
   auto post_stats = calculateStats(post_times);
   auto total_stats = calculateStats(total_processing_times);
+  double fps = total_stats.median > 0.0f ? (1000.0 / total_stats.median) : 0.0;
 
   std::string outputFilename = "benchmark_cpp_" + device + ".json";
   std::ofstream ofs(outputFilename);
   ofs << "{\n"
       << "  \"implementation\": \"C++\",\n"
-      << "  \"device\": \"" << device << "\",\n"
+      << "  \"device\": \"" << jsonEscape(device) << "\",\n"
       << "  \"num_iterations\": " << numIterations << ",\n"
-      << "  \"data_source\": \"" << inputPath << "\",\n"
+      << "  \"data_source\": \"" << jsonEscape(inputPath) << "\",\n"
       << "  \"metrics\": {\n"
       << "    \"preprocessing\": {\"mean\": " << pre_stats.mean
       << ", \"median\": " << pre_stats.median << ", \"std\": " << pre_stats.std
@@ -177,8 +221,7 @@ int main(int argc, char **argv) {
       << "    \"total_processing\": {\"mean\": " << total_stats.mean
       << ", \"median\": " << total_stats.median
       << ", \"std\": " << total_stats.std << ", \"min\": " << total_stats.min
-      << ", \"max\": " << total_stats.max
-      << ", \"fps\": " << 1000.0 / total_stats.median << "}\n"
+      << ", \"max\": " << total_stats.max << ", \"fps\": " << fps << "}\n"
       << "  },\n"
       << "  \"iterations\": [\n";
 

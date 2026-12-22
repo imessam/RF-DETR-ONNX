@@ -10,6 +10,7 @@ name = "rf-detr-onnx"
 version = "0.1.0"
 description = "Scripts to use ONNX version of RF-DETR"
 readme = "README.md"
+license = "Apache-2.0"
 requires-python = ">=3.10"
 dependencies = [
     "numpy",
@@ -20,9 +21,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-export = ["rfdetr", "rfdetr[onnxexport]", "onnxconverter-common"]
+export = ["rfdetr[onnx]", "onnx>=1.16.0", "onnxconverter-common"]
+export-plus = ["rfdetr[onnx,plus]", "rfdetr_plus>=1.2.0", "onnx>=1.16.0", "onnxconverter-common"]
 
-test = ["pytest>=9.0.2", "rfdetr"]
+test = ["pytest>=9.0.2", "onnx>=1.16.0", "rfdetr"]
 
 docs = [
     "mkdocs==1.6.1",

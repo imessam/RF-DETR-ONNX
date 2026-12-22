@@ -1,20 +1,20 @@
+include_guard(GLOBAL)
 cmake_minimum_required(VERSION 3.15...3.31)
 
-# Set C++20 standard
+# Set C++20 standard portably
 set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -std=c++20 -pthread")
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 
+find_package(Threads REQUIRED)
 
 # OpenCV
 find_package(OpenCV REQUIRED)
 include_directories(${OpenCV_INCLUDE_DIRS})
-# !OpenCV
 
 # ONNX Runtime
-
 set(ONNXRUNTIME_ROOT_DIR "/opt/onnxruntime" CACHE PATH "Path to ONNX Runtime installation")
 if(ONNXRUNTIME_ROOT_DIR)
     set(ONNXRUNTIME_INCLUDE_DIR "${ONNXRUNTIME_ROOT_DIR}/include")
@@ -34,16 +34,15 @@ endif()
 if(onnxruntime_FOUND)
     include_directories(${ONNXRUNTIME_INCLUDE_DIR})
 endif()
-# !ONNX Runtime
 
-
-
-include(FetchContent)
-
-FetchContent_Declare(
-  googletest
-  URL https://github.com/google/googletest/archive/03597a01ee50ed33e9dfd640b249b4be3799d395.zip
-)
-# For Windows: Prevent overriding the parent project's compiler/linker settings
-set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-FetchContent_MakeAvailable(googletest)
+# Only fetch GoogleTest when C++ tests are enabled (allows offline builds otherwise)
+if(ENABLE_TESTS)
+    include(FetchContent)
+    FetchContent_Declare(
+      googletest
+      URL https://github.com/google/googletest/archive/03597a01ee50ed33e9dfd640b249b4be3799d395.zip
+    )
+    # For Windows: Prevent overriding the parent project's compiler/linker settings
+    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(googletest)
+endif()

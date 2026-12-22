@@ -23,9 +23,11 @@ def run_benchmark(model_path, data_path, device, num_iterations=100, warmup_iter
     
     images = []
     if is_dir:
-        for f in os.listdir(data_path):
+        for f in sorted(os.listdir(data_path)):
             if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp')):
-                images.append(cv2.imread(os.path.join(data_path, f)))
+                img = cv2.imread(os.path.join(data_path, f))
+                if img is not None:
+                    images.append(img)
         if not images:
             print(f"Error: No images found in {data_path}")
             sys.exit(1)
@@ -39,10 +41,14 @@ def run_benchmark(model_path, data_path, device, num_iterations=100, warmup_iter
         count = 0
         while count < num_iterations + warmup_iterations:
             ret, frame = cap.read()
-            if not ret: break
+            if not ret:
+                break
             images.append(frame)
             count += 1
         cap.release()
+        if not images:
+            print(f"Error: No frames could be read from video {data_path}")
+            sys.exit(1)
         print(f"Loaded {len(images)} frames from video.")
     else:
         img = cv2.imread(data_path)

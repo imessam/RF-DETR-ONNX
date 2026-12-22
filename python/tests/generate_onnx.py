@@ -15,7 +15,15 @@ if PYTHON_DIR not in sys.path:
     sys.path.insert(0, PYTHON_DIR)
 
 from modules.model import RFDETRModel
-from rfdetr.util.coco_classes import COCO_CLASSES
+
+try:
+    from rfdetr.assets.coco_classes import COCO_CLASSES
+except ImportError:
+    try:
+        from rfdetr.util.coco_classes import COCO_CLASSES
+    except ImportError:
+        COCO_CLASSES = {}
+
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Generate Python ONNX inference results.")
@@ -27,14 +35,15 @@ def parse_args():
     parser.add_argument("--verbose", action="store_true", help="Enable verbose logging")
     return parser.parse_args()
 
+
 def save_detections_json(output_path, asset_name, detections, latency_ms):
     results = []
     for det in detections:
         results.append({
-            "bbox": det.normalized_box.tolist(), # [x, y, w, h] normalized
+            "bbox": det.normalized_box.tolist(),  # [x, y, w, h] normalized
             "class_id": det.label,
-            "class_name": COCO_CLASSES[det.label],
-            "score": float(det.score)
+            "class_name": COCO_CLASSES.get(det.label, f"class_{det.label}"),
+            "score": float(det.score),
         })
     
     data = {

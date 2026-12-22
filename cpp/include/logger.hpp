@@ -27,7 +27,11 @@ inline std::string timestamp() {
   auto now = clock::now();
   std::time_t t = clock::to_time_t(now);
   std::tm tm_buf{};
+#ifdef _WIN32
+  localtime_s(&tm_buf, &t);
+#else
   localtime_r(&t, &tm_buf);
+#endif
   std::ostringstream oss;
   oss << std::put_time(&tm_buf, "%H:%M:%S");
   return oss.str();
@@ -40,19 +44,25 @@ inline std::string timestamp() {
 // clang-format off
 #define LOG_INFO(msg)                                                          \
   do {                                                                         \
-    std::cout << "[RFDETR][" << rfdetr::detail::timestamp() << "][INFO]  "    \
-              << msg << "\n";                                                  \
+    std::ostringstream _rfdetr_log_ss;                                         \
+    _rfdetr_log_ss << "[RFDETR][" << rfdetr::detail::timestamp()               \
+                   << "][INFO]  " << msg << "\n";                              \
+    std::cout << _rfdetr_log_ss.str();                                         \
   } while (0)
 
 #define LOG_WARN(msg)                                                          \
   do {                                                                         \
-    std::cerr << "[RFDETR][" << rfdetr::detail::timestamp() << "][WARN]  "    \
-              << msg << "\n";                                                  \
+    std::ostringstream _rfdetr_log_ss;                                         \
+    _rfdetr_log_ss << "[RFDETR][" << rfdetr::detail::timestamp()               \
+                   << "][WARN]  " << msg << "\n";                              \
+    std::cerr << _rfdetr_log_ss.str();                                         \
   } while (0)
 
 #define LOG_ERR(msg)                                                           \
   do {                                                                         \
-    std::cerr << "[RFDETR][" << rfdetr::detail::timestamp() << "][ERROR] "    \
-              << msg << "\n";                                                  \
+    std::ostringstream _rfdetr_log_ss;                                         \
+    _rfdetr_log_ss << "[RFDETR][" << rfdetr::detail::timestamp()               \
+                   << "][ERROR] " << msg << "\n";                              \
+    std::cerr << _rfdetr_log_ss.str();                                         \
   } while (0)
 // clang-format on

@@ -17,28 +17,21 @@ set(RFDETRLib_SOURCES
 
 if (NOT TARGET rfdetr_onnx)
 
-  # include(${CMAKE_CURRENT_LIST_DIR}/../../libs/CMakeLists.txt)
-
   add_library(rfdetr_onnx STATIC ${RFDETRLib_SOURCES})
+
+  target_compile_features(rfdetr_onnx PUBLIC cxx_std_20)
 
   target_include_directories(rfdetr_onnx PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_LIST_DIR}/../include>
+    $<BUILD_INTERFACE:${ONNXRUNTIME_INCLUDE_DIR}>
     $<INSTALL_INTERFACE:include>
   )
 
-  # foreach(_lib_include_dir
-  # ${libs_include_rfdetr_onnx})
-  # target_include_directories(rfdetr_onnx PUBLIC
-  #       ${_lib_include_dir}
-  #     )
-  # endforeach()
-
-  set(DEPS 
+  set(DEPS
     ${OpenCV_LIBS}
     ${ONNXRUNTIME_LIBRARY}
+    Threads::Threads
   )
-
-  target_include_directories(rfdetr_onnx PUBLIC ${ONNXRUNTIME_INCLUDE_DIR})
 
   target_link_libraries(rfdetr_onnx PUBLIC ${DEPS})
 
@@ -53,6 +46,5 @@ if (NOT TARGET rfdetr_onnx)
   install(DIRECTORY ${CMAKE_CURRENT_LIST_DIR}/../include/
     DESTINATION include
   )
-
 
 endif()

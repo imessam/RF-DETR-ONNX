@@ -1,3 +1,4 @@
+#include "detection_cv.hpp"
 #include "rfdetr_model.hpp"
 #include <cstdint>
 #include <cstring>
@@ -6,6 +7,9 @@
 #include <gtest/gtest.h>
 #include <string>
 #include <vector>
+
+#define RF_STR(x) #x
+#define RF_XSTR(x) RF_STR(x)
 
 namespace rfdetr {
 
@@ -25,7 +29,8 @@ void appendTag(std::string &out, uint32_t field_num, uint32_t wire_type) {
   appendVarint(out, (static_cast<uint64_t>(field_num) << 3) | wire_type);
 }
 
-void appendBytes(std::string &out, uint32_t field_num, const std::string &data) {
+void appendBytes(std::string &out, uint32_t field_num,
+                 const std::string &data) {
   appendTag(out, field_num, 2);
   appendVarint(out, data.size());
   out.append(data);
@@ -36,9 +41,9 @@ void appendInt64(std::string &out, uint32_t field_num, int64_t val) {
   appendVarint(out, static_cast<uint64_t>(val));
 }
 
-std::string encodeValueInfo(const std::string &name, int32_t elem_type,
-                            const std::vector<int64_t> &dims,
-                            bool dynamic_batch = false) {
+auto encodeValueInfo(const std::string &name, int32_t elem_type,
+                     const std::vector<int64_t> &dims,
+                     bool dynamic_batch = false) -> std::string {
   std::string shape_msg;
   for (size_t i = 0; i < dims.size(); ++i) {
     std::string dim_msg;
@@ -62,9 +67,9 @@ std::string encodeValueInfo(const std::string &name, int32_t elem_type,
   return vi_msg;
 }
 
-std::string encodeTensor(const std::string &name, int32_t elem_type,
-                         const std::vector<int64_t> &dims,
-                         const std::vector<float> &f32_values) {
+auto encodeTensor(const std::string &name, int32_t elem_type,
+                  const std::vector<int64_t> &dims,
+                  const std::vector<float> &f32_values) -> std::string {
   std::string t_msg;
   for (int64_t d : dims) {
     appendInt64(t_msg, 1, d);
@@ -88,8 +93,8 @@ std::string encodeTensor(const std::string &name, int32_t elem_type,
   return t_msg;
 }
 
-std::string encodeIdentityNode(const std::string &in_name,
-                               const std::string &out_name) {
+auto encodeIdentityNode(const std::string &in_name,
+                        const std::string &out_name) -> std::string {
   std::string node;
   appendBytes(node, 1, in_name);
   appendBytes(node, 2, out_name);
@@ -97,26 +102,25 @@ std::string encodeIdentityNode(const std::string &in_name,
   return node;
 }
 
-std::filesystem::path writeSyntheticModel(const std::string &filename,
-                                          int height, int width,
-                                          int num_queries, int num_classes,
-                                          bool fp16, bool with_masks,
-                                          bool dynamic_batch = false) {
+auto writeSyntheticModel(const std::string &filename, int height, int width,
+                         int num_queries, int num_classes, bool fp16,
+                         bool with_masks, bool dynamic_batch = false)
+    -> std::filesystem::path {
   const int32_t elem_type = fp16 ? 10 : 1; // 10=FLOAT16, 1=FLOAT
 
-  std::vector<float> boxes(num_queries * 4, 0.0f);
-  boxes[0] = 0.5f;
-  boxes[1] = 0.5f;
-  boxes[2] = 0.4f;
-  boxes[3] = 0.2f; // xywh -> [0.3, 0.4, 0.4, 0.2]
+  std::vector<float> boxes(num_queries * 4, 0.0F);
+  boxes[0] = 0.5F;
+  boxes[1] = 0.5F;
+  boxes[2] = 0.4F;
+  boxes[3] = 0.2F; // xywh -> [0.3, 0.4, 0.4, 0.2]
 
-  std::vector<float> logits(num_queries * num_classes, -15.0f);
-  logits[0 * num_classes + 2] = 4.0f; // class 2, sigmoid ~ 0.982
-  logits[1 * num_classes + 3] = 2.0f; // class 3, sigmoid ~ 0.881
-  boxes[4 + 0] = 0.25f;
-  boxes[4 + 1] = 0.75f;
-  boxes[4 + 2] = 0.2f;
-  boxes[4 + 3] = 0.3f;
+  std::vector<float> logits(num_queries * num_classes, -15.0F);
+  logits[0 * num_classes + 2] = 4.0F; // class 2, sigmoid ~ 0.982
+  logits[1 * num_classes + 3] = 2.0F; // class 3, sigmoid ~ 0.881
+  boxes[4 + 0] = 0.25F;
+  boxes[4 + 1] = 0.75F;
+  boxes[4 + 2] = 0.2F;
+  boxes[4 + 3] = 0.3F;
 
   std::string graph;
   appendBytes(graph, 1, encodeIdentityNode("boxes_init", "dets"));
@@ -128,19 +132,19 @@ std::filesystem::path writeSyntheticModel(const std::string &filename,
 
   appendBytes(graph, 5,
               encodeTensor("boxes_init", elem_type, {1, num_queries, 4}, boxes));
-  appendBytes(
-      graph, 5,
-      encodeTensor("logits_init", elem_type, {1, num_queries, num_classes}, logits));
+  appendBytes(graph, 5,
+              encodeTensor("logits_init", elem_type,
+                           {1, num_queries, num_classes}, logits));
   if (with_masks) {
-    std::vector<float> masks(num_queries * 8 * 8, -2.0f);
+    std::vector<float> masks(num_queries * 8 * 8, -2.0F);
     for (int r = 2; r < 6; ++r) {
       for (int c = 2; c < 6; ++c) {
-        masks[r * 8 + c] = 3.0f;
+        masks[r * 8 + c] = 3.0F;
       }
     }
-    appendBytes(graph, 5,
-                encodeTensor("masks_init", elem_type, {1, num_queries, 8, 8},
-                             masks));
+    appendBytes(
+        graph, 5,
+        encodeTensor("masks_init", elem_type, {1, num_queries, 8, 8}, masks));
   }
 
   appendBytes(graph, 11,
@@ -178,9 +182,23 @@ TEST(ModelTest, NonExistentModelFileThrows) {
 }
 
 TEST(ModelTest, InvalidDeviceThrows) {
-  auto path =
-      writeSyntheticModel("rfdetr_invalid_dev.onnx", 32, 32, 10, 5, false, false);
+  auto path = writeSyntheticModel("rfdetr_invalid_dev.onnx", 32, 32, 10, 5,
+                                  false, false);
   EXPECT_THROW(RFDETRModel(path.string(), "tpu"), std::invalid_argument);
+  std::filesystem::remove(path);
+}
+
+TEST(ModelTest, ProviderFilterParsingAndCPU) {
+  EXPECT_EQ(providerFromString("auto"), Provider::AUTO);
+  EXPECT_EQ(providerFromString("TensorRT"), Provider::TensorRT);
+  EXPECT_EQ(providerFromString("cuda"), Provider::CUDA);
+  EXPECT_EQ(providerFromString("CPU"), Provider::CPU);
+  EXPECT_THROW((void)providerFromString("rocm"), std::invalid_argument);
+
+  auto path = writeSyntheticModel("rfdetr_provider_cpu.onnx", 32, 32, 10, 5,
+                                  false, false);
+  RFDETRModel model(path.string(), "gpu", Provider::CPU);
+  EXPECT_EQ(model.getActiveProvider(), "CPUExecutionProvider");
   std::filesystem::remove(path);
 }
 
@@ -190,52 +208,75 @@ TEST(ModelTest, FP32Femto200QueryInference) {
   RFDETRModel model(path.string(), "cpu");
 
   cv::Mat img(100, 200, CV_8UC3, cv::Scalar(120, 120, 120));
-  std::vector<Detection> dets;
+  std::vector<detectiondata::Detection> dets;
   Timings timings;
-  model.predict(img, dets, timings, 0.5f, 300);
+  model.predict(img, dets, timings, 0.5F, 300);
 
-  ASSERT_EQ(dets.size(), 2u);
-  EXPECT_EQ(dets[0].label, 2);
-  EXPECT_GT(dets[0].score, 0.95f);
-  EXPECT_NEAR(dets[0].normalizedBox.x, 0.3f, 1e-4f);
-  EXPECT_NEAR(dets[0].normalizedBox.y, 0.4f, 1e-4f);
-  EXPECT_NEAR(dets[0].unnormalizedBox.x, 60.0f, 1e-2f);
-  EXPECT_NEAR(dets[0].unnormalizedBox.y, 40.0f, 1e-2f);
+  ASSERT_EQ(dets.size(), 2U);
+  EXPECT_EQ(dets[0].class_id, 2);
+  EXPECT_GT(dets[0].conf, 0.95F);
+  EXPECT_NEAR(dets[0].normalized_box.x_left, 0.3F, 1e-4F);
+  EXPECT_NEAR(dets[0].normalized_box.y_top, 0.4F, 1e-4F);
+  EXPECT_EQ(dets[0].box.x_left, 60);
+  EXPECT_EQ(dets[0].box.y_top, 40);
   EXPECT_TRUE(dets[0].mask.empty());
-  EXPECT_EQ(dets[1].label, 3);
+  EXPECT_EQ(dets[1].class_id, 3);
 
   std::filesystem::remove(path);
 }
 
 TEST(ModelTest, PureFP16SegmentationInferenceAndSave) {
-  // Regression test for C1: pure FP16 inputs AND FP16 outputs (boxes, logits, masks)
   auto path = writeSyntheticModel("rfdetr_seg_fp16.onnx", 32, 32, 8, 5, true,
                                   true, false);
   RFDETRModel model(path.string(), "cpu");
 
   cv::Mat img(64, 80, CV_8UC3, cv::Scalar(50, 50, 50));
-  std::vector<Detection> dets;
+  std::vector<detectiondata::Detection> dets;
   Timings timings;
-  model.predict(img, dets, timings, 0.5f, 300);
+  model.predict(img, dets, timings, 0.5F, 300);
 
-  ASSERT_EQ(dets.size(), 2u);
-  EXPECT_EQ(dets[0].label, 2);
-  EXPECT_GT(dets[0].score, 0.95f);
-  EXPECT_NEAR(dets[0].normalizedBox.x, 0.3f, 5e-3f);
-  EXPECT_NEAR(dets[0].normalizedBox.y, 0.4f, 5e-3f);
+  ASSERT_EQ(dets.size(), 2U);
+  EXPECT_EQ(dets[0].class_id, 2);
+  EXPECT_GT(dets[0].conf, 0.95F);
+  EXPECT_NEAR(dets[0].normalized_box.x_left, 0.3F, 5e-3F);
+  EXPECT_NEAR(dets[0].normalized_box.y_top, 0.4F, 5e-3F);
   ASSERT_FALSE(dets[0].mask.empty());
-  EXPECT_EQ(dets[0].mask.rows, 64);
-  EXPECT_EQ(dets[0].mask.cols, 80);
-  EXPECT_EQ(dets[0].mask.type(), CV_8U);
-  EXPECT_GT(cv::countNonZero(dets[0].mask), 0);
+  EXPECT_EQ(dets[0].mask.height, 64);
+  EXPECT_EQ(dets[0].mask.width, 80);
+  cv::Mat mask_view = detectiondata::maskToCvMatView(dets[0].mask);
+  EXPECT_GT(cv::countNonZero(mask_view), 0);
 
   auto out_img = std::filesystem::temp_directory_path() / "rfdetr_test_out" /
                  "seg_fp16.jpg";
-  EXPECT_NO_THROW(model.saveDetections(img, dets, out_img.string()));
+  EXPECT_NO_THROW(RFDETRModel::saveDetections(img, dets, out_img.string()));
   EXPECT_TRUE(std::filesystem::exists(out_img));
 
   std::filesystem::remove_all(out_img.parent_path());
   std::filesystem::remove(path);
+}
+
+TEST(ModelTest, EndToEndInferenceIfModelPresent) {
+#ifdef SOURCE_ROOT_RFDETR
+  const std::filesystem::path root(RF_XSTR(SOURCE_ROOT_RFDETR));
+#else
+  const std::filesystem::path root(".");
+#endif
+  const auto model_path = root / "models" / "onnx" / "rf-detr-nano.onnx";
+  const auto image_path = root / "assets" / "drone.jpg";
+
+  if (!std::filesystem::exists(model_path) ||
+      !std::filesystem::exists(image_path)) {
+    GTEST_SKIP() << "Real RF-DETR nano model or drone.jpg not present.";
+  }
+
+  cv::Mat img = cv::imread(image_path.string());
+  ASSERT_FALSE(img.empty());
+
+  RFDETRModel model(model_path.string(), "cpu");
+  std::vector<detectiondata::Detection> dets;
+  Timings timings;
+  EXPECT_NO_THROW(model.predict(img, dets, timings));
+  EXPECT_GT(dets.size(), 0U);
 }
 
 } // namespace rfdetr

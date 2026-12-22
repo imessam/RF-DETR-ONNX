@@ -1,23 +1,44 @@
 import logging
+import os
+from typing import Optional
+
 import numpy as np
 import onnxruntime as ort
 
 logger = logging.getLogger(__name__)
 
+VALID_PROVIDERS = {"auto", "tensorrt", "cuda", "cpu"}
+
 
 class OnnxRuntimeSession:
     """Wrapper class for ONNX Runtime session."""
 
-    def __init__(self, model_path: str, device: str = "gpu"):
+    def __init__(
+        self,
+        model_path: str,
+        device: str = "gpu",
+        provider: str = "auto",
+        trt_cache_path: Optional[str] = None,
+    ):
         """
-        Initialize the ONNX Runtime session with the best available provider for the chosen device.
+        Initialize the ONNX Runtime session with the best available provider.
 
         Args:
             model_path (str): Path to the ONNX model file.
             device (str): Device preference ("gpu" or "cpu").
+            provider (str): Optional provider filter ("auto", "tensorrt", "cuda", "cpu").
+            trt_cache_path (Optional[str]): Optional TensorRT engine cache directory.
         """
         try:
-            providers = self._get_best_providers(device)
+            self.provider_filter = provider.lower() if provider else "auto"
+            if self.provider_filter not in VALID_PROVIDERS:
+                raise ValueError(
+                    f"Unsupported provider '{provider}'. "
+                    "Expected 'auto', 'tensorrt', 'cuda', or 'cpu'."
+                )
+            self.trt_cache_path = trt_cache_path
+
+            providers = self._get_best_providers(device, self.provider_filter, trt_cache_path)
             sess_options = ort.SessionOptions()
             # ORT_ENABLE_ALL allows the optimizer to convert FP16 nodes to FP32
             # when running on CPU (which does not natively support float16 tensors).
@@ -66,12 +87,6 @@ class OnnxRuntimeSession:
     def _ort_type_to_numpy_dtype(ort_type: str) -> np.dtype:
         """
         Map an ONNX Runtime type string (e.g. 'tensor(float16)') to a numpy dtype.
-
-        Args:
-            ort_type (str): The type string returned by NodeArg.type.
-
-        Returns:
-            np.dtype: Corresponding numpy dtype (defaults to float32 for unknown types).
         """
         mapping = {
             "tensor(float16)": np.float16,
@@ -85,24 +100,39 @@ class OnnxRuntimeSession:
         }
         return np.dtype(mapping.get(ort_type, np.float32))
 
-    def _get_best_providers(self, device: str = "gpu") -> list[str]:
+    def _get_best_providers(
+        self,
+        device: str = "gpu",
+        provider_filter: str = "auto",
+        trt_cache_path: Optional[str] = None,
+    ) -> list:
         """
-        Determine the best available execution providers based on device preference.
-
-        Args:
-            device (str): "gpu" (TensorRT > CUDA > CPU) or "cpu" (CPU only).
+        Determine the best available execution providers based on device & filter.
         """
         device_norm = device.lower()
         if device_norm not in {"gpu", "cpu"}:
             raise ValueError(f"Unsupported device '{device}'. Expected 'gpu' or 'cpu'.")
 
         available = ort.get_available_providers()
-        providers = []
+        providers: list = []
 
-        if device_norm == "gpu":
-            if "TensorrtExecutionProvider" in available:
-                providers.append("TensorrtExecutionProvider")
-            if "CUDAExecutionProvider" in available:
+        if device_norm == "gpu" and provider_filter != "cpu":
+            if provider_filter in {"auto", "tensorrt"} and "TensorrtExecutionProvider" in available:
+                if trt_cache_path:
+                    os.makedirs(trt_cache_path, exist_ok=True)
+                    providers.append(
+                        (
+                            "TensorrtExecutionProvider",
+                            {
+                                "trt_fp16_enable": True,
+                                "trt_engine_cache_enable": True,
+                                "trt_engine_cache_path": trt_cache_path,
+                            },
+                        )
+                    )
+                else:
+                    providers.append("TensorrtExecutionProvider")
+            if provider_filter in {"auto", "cuda"} and "CUDAExecutionProvider" in available:
                 providers.append("CUDAExecutionProvider")
 
         providers.append("CPUExecutionProvider")

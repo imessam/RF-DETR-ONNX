@@ -10,25 +10,25 @@
 
 namespace fs = std::filesystem;
 
-void saveDetectionsJson(const std::string &outputPath,
-                        const std::string &assetName,
-                        const std::vector<rfdetr::Detection> &detections,
-                        float latencyMs) {
-  std::ofstream ofs(outputPath);
+void saveDetectionsJson(const std::string &output_path,
+                        const std::string &asset_name,
+                        const std::vector<detectiondata::Detection> &detections,
+                        float latency_ms) {
+  std::ofstream ofs(output_path);
   ofs << "{\n"
-      << "  \"asset\": \"" << assetName << "\",\n"
+      << "  \"asset\": \"" << asset_name << "\",\n"
       << "  \"implementation\": \"C++ ONNX\",\n"
-      << "  \"latency_ms\": " << latencyMs << ",\n"
+      << "  \"latency_ms\": " << latency_ms << ",\n"
       << "  \"detections\": [\n";
 
   for (size_t i = 0; i < detections.size(); ++i) {
     const auto &det = detections[i];
     ofs << "    {\n"
-        << "      \"bbox\": [" << det.normalizedBox.x << ", "
-        << det.normalizedBox.y << ", " << det.normalizedBox.width << ", "
-        << det.normalizedBox.height << "],\n"
-        << "      \"class_id\": " << det.label << ",\n"
-        << "      \"score\": " << det.score << "\n"
+        << "      \"bbox\": [" << det.normalized_box.x_left << ", "
+        << det.normalized_box.y_top << ", " << det.normalized_box.width << ", "
+        << det.normalized_box.height << "],\n"
+        << "      \"class_id\": " << det.class_id << ",\n"
+        << "      \"score\": " << det.conf << "\n"
         << "    }" << (i == detections.size() - 1 ? "" : ",") << "\n";
   }
 
@@ -39,47 +39,47 @@ void saveDetectionsJson(const std::string &outputPath,
 int main(int argc, char **argv) {
   if (argc < 5) {
     std::cerr << "Usage: " << argv[0]
-              << " <model_path> <input_dir> <device> <output_dir>" << std::endl;
+              << " <model_path> <input_dir> <device> <output_dir>\n";
     return 1;
   }
 
-  std::string modelPath = argv[1];
-  std::string inputDir = argv[2];
-  std::string device = argv[3];
-  std::string outputDir = argv[4];
+  const std::string model_path = argv[1];
+  const std::string input_dir = argv[2];
+  const std::string device = argv[3];
+  const std::string output_dir = argv[4];
 
-  std::cout << "Initializing C++ ONNX Model on " << device << "..."
-            << std::endl;
-  rfdetr::RFDETRModel model(modelPath, device);
+  std::cout << "Initializing C++ ONNX Model on " << device << "...\n";
+  rfdetr::RFDETRModel model(model_path, device);
 
-  if (!fs::exists(outputDir)) {
-    fs::create_directories(outputDir);
+  if (!fs::exists(output_dir)) {
+    fs::create_directories(output_dir);
   }
 
-  for (const auto &entry : fs::directory_iterator(inputDir)) {
+  for (const auto &entry : fs::directory_iterator(input_dir)) {
     std::string ext = entry.path().extension().string();
     std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
     if (ext == ".jpg" || ext == ".jpeg" || ext == ".png") {
-      std::string assetName = entry.path().filename().string();
+      const std::string asset_name = entry.path().filename().string();
       cv::Mat img = cv::imread(entry.path().string());
-      if (img.empty())
+      if (img.empty()) {
         continue;
+      }
 
-      std::vector<rfdetr::Detection> detections;
+      std::vector<detectiondata::Detection> detections;
       rfdetr::Timings timings;
 
       auto start = std::chrono::high_resolution_clock::now();
       model.predict(img, detections, timings);
       auto end = std::chrono::high_resolution_clock::now();
-      float latency =
+      const float latency =
           std::chrono::duration<float, std::milli>(end - start).count();
 
-      std::string baseName = entry.path().stem().string();
-      std::string jsonPath = outputDir + "/" + baseName + ".json";
+      const std::string base_name = entry.path().stem().string();
+      const std::string json_path = output_dir + "/" + base_name + ".json";
 
-      saveDetectionsJson(jsonPath, assetName, detections, latency);
-      std::cout << "  - " << assetName << ": " << detections.size()
-                << " detections (" << latency << " ms)" << std::endl;
+      saveDetectionsJson(json_path, asset_name, detections, latency);
+      std::cout << "  - " << asset_name << ": " << detections.size()
+                << " detections (" << latency << " ms)\n";
     }
   }
 

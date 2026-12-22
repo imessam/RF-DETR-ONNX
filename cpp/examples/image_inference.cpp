@@ -17,6 +17,9 @@ void print_usage(const char *program_name) {
       << "  --threshold FLOAT   Confidence threshold (default: 0.5)\n"
       << "  --max_boxes INT     Maximum number of boxes (default: 300)\n"
       << "  --device STRING     Device to use: 'gpu' or 'cpu' (default: gpu)\n"
+      << "  --provider STRING   Provider filter: auto|tensorrt|cuda|cpu "
+         "(default: auto)\n"
+      << "  --trt-cache PATH    Optional TensorRT engine cache directory\n"
       << "  --help              Show this help message\n";
 }
 
@@ -27,6 +30,8 @@ struct Args {
   float threshold = rfdetr::DEFAULT_CONFIDENCE_THRESHOLD;
   int max_boxes = rfdetr::DEFAULT_MAX_NUMBER_BOXES;
   std::string device = "gpu";
+  std::string provider = "auto";
+  std::string trt_cache_path;
   bool show_help = false;
 };
 
@@ -59,8 +64,12 @@ bool parse_args(int argc, char **argv, Args &args) {
       }
     } else if (arg == "--device" && i + 1 < argc) {
       args.device = argv[++i];
+    } else if (arg == "--provider" && i + 1 < argc) {
+      args.provider = argv[++i];
+    } else if (arg == "--trt-cache" && i + 1 < argc) {
+      args.trt_cache_path = argv[++i];
     } else {
-      std::cerr << "Unknown argument: " << arg << std::endl;
+      std::cerr << "Unknown argument: " << arg << '\n';
       return false;
     }
   }
@@ -86,27 +95,28 @@ int main(int argc, char **argv) {
   }
 
   try {
-    std::cout << "Initializing RF-DETR model..." << std::endl;
-    rfdetr::RFDETRModel model(args.model_path, args.device);
+    std::cout << "Initializing RF-DETR model..." << '\n';
+    const auto provider = rfdetr::providerFromString(args.provider);
+    rfdetr::RFDETRModel model(args.model_path, args.device, provider,
+                              args.trt_cache_path);
 
-    std::cout << "Loading image: " << args.image_path << std::endl;
+    std::cout << "Loading image: " << args.image_path << '\n';
     cv::Mat image = cv::imread(args.image_path);
     if (image.empty()) {
-      std::cerr << "Error: Could not load image: " << args.image_path
-                << std::endl;
+      std::cerr << "Error: Could not load image: " << args.image_path << '\n';
       return 1;
     }
 
-    std::cout << "Running inference..." << std::endl;
-    std::vector<rfdetr::Detection> detections;
+    std::cout << "Running inference..." << '\n';
+    std::vector<detectiondata::Detection> detections;
     rfdetr::Timings timings;
     model.predict(image, detections, timings, args.threshold, args.max_boxes);
 
-    float processing_time =
+    const float processing_time =
         timings.preprocess + timings.ort_run + timings.postprocess;
-    float processing_fps =
-        processing_time > 0.0f ? (1000.0f / processing_time) : 0.0f;
-    float total_fps = timings.total > 0.0f ? (1000.0f / timings.total) : 0.0f;
+    const float processing_fps =
+        processing_time > 0.0F ? (1000.0F / processing_time) : 0.0F;
+    const float total_fps = timings.total > 0.0F ? (1000.0F / timings.total) : 0.0F;
 
     std::cout << std::fixed << std::setprecision(2);
     std::cout << "\n--- Inference Results ---\n";
@@ -122,15 +132,14 @@ int main(int argc, char **argv) {
     std::cout << "---------------------------------\n";
     std::cout << "Detections found: " << detections.size() << "\n";
 
-    std::cout << "Saving detections to: " << args.output_path << std::endl;
-    model.saveDetections(image, detections, args.output_path);
+    std::cout << "Saving detections to: " << args.output_path << '\n';
+    rfdetr::RFDETRModel::saveDetections(image, detections, args.output_path);
 
     std::cout << "Done!\n";
-
     return 0;
 
   } catch (const std::exception &e) {
-    std::cerr << "Error: " << e.what() << std::endl;
+    std::cerr << "Error: " << e.what() << '\n';
     return 1;
   }
 }

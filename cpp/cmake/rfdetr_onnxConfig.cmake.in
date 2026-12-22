@@ -4,4 +4,8 @@ include(CMakeFindDependencyMacro)
 find_dependency(Threads)
 find_dependency(OpenCV)
 
+if(@HAS_EXTERNAL_LOGGER_FOUND@)
+  find_dependency(Logger)
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/rfdetr_onnxTargets.cmake")

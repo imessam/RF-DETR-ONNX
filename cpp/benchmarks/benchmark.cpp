@@ -2,10 +2,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <numeric>
 #include <opencv2/opencv.hpp>
 #include <thread>
 #include <vector>
@@ -14,22 +14,23 @@ namespace fs = std::filesystem;
 
 namespace {
 
-std::string jsonEscape(const std::string &s) {
+auto jsonEscape(const std::string &s) -> std::string {
   std::string out;
   out.reserve(s.size());
   for (char c : s) {
-    if (c == '\\')
+    if (c == '\\') {
       out += "\\\\";
-    else if (c == '"')
+    } else if (c == '"') {
       out += "\\\"";
-    else if (c == '\n')
+    } else if (c == '\n') {
       out += "\\n";
-    else if (c == '\r')
+    } else if (c == '\r') {
       out += "\\r";
-    else if (c == '\t')
+    } else if (c == '\t') {
       out += "\\t";
-    else
+    } else {
       out += c;
+    }
   }
   return out;
 }
@@ -44,34 +45,35 @@ struct Stats {
   float max;
 };
 
-Stats calculateStats(std::vector<float> times) {
-  if (times.empty())
+auto calculateStats(std::vector<float> times) -> Stats {
+  if (times.empty()) {
     return {0, 0, 0, 0, 0};
+  }
 
   double sum = 0.0;
-  for (float t : times)
+  for (float t : times) {
     sum += static_cast<double>(t);
-  double mean = sum / static_cast<double>(times.size());
+  }
+  const double mean = sum / static_cast<double>(times.size());
 
   // Numerically stable two-pass variance prevents negative rounding -> NaN
   double var_sum = 0.0;
   for (float t : times) {
-    double diff = static_cast<double>(t) - mean;
+    const double diff = static_cast<double>(t) - mean;
     var_sum += diff * diff;
   }
-  float std_val =
+  const float std_val =
       static_cast<float>(std::sqrt(std::max(0.0, var_sum / times.size())));
 
   auto [min_it, max_it] = std::minmax_element(times.begin(), times.end());
-  float min_val = *min_it;
-  float max_val = *max_it;
+  const float min_val = *min_it;
+  const float max_val = *max_it;
 
-  // Calculate median
   std::sort(times.begin(), times.end());
-  float median;
-  size_t size = times.size();
+  float median = 0.0F;
+  const size_t size = times.size();
   if (size % 2 == 0) {
-    median = (times[size / 2 - 1] + times[size / 2]) / 2.0f;
+    median = (times[size / 2 - 1] + times[size / 2]) / 2.0F;
   } else {
     median = times[size / 2];
   }
@@ -83,29 +85,26 @@ int main(int argc, char **argv) {
   if (argc < 4) {
     std::cerr << "Usage: " << argv[0]
               << " <model_path> <input_path> <device> [iterations] "
-                 "[sleep_sec] [verbose]"
-              << std::endl;
+                 "[sleep_sec] [verbose]\n";
     return 1;
   }
 
-  std::string modelPath = argv[1];
-  std::string inputPath = argv[2];
-  std::string device = argv[3];
-  int numIterations = (argc > 4) ? std::stoi(argv[4]) : 100;
-  float sleepPerImage = (argc > 5) ? std::stof(argv[5]) : 0.0f;
-  bool verbose = (argc > 6 && std::string(argv[6]) == "verbose");
-  int warmupIterations = 10;
+  const std::string model_path = argv[1];
+  const std::string input_path = argv[2];
+  const std::string device = argv[3];
+  const int num_iterations = (argc > 4) ? std::stoi(argv[4]) : 100;
+  const float sleep_per_image = (argc > 5) ? std::stof(argv[5]) : 0.0F;
+  const bool verbose = (argc > 6 && std::string(argv[6]) == "verbose");
+  const int warmup_iterations = 10;
 
-  std::cout << "Initializing model: " << modelPath << " on " << device
-            << std::endl;
-  rfdetr::RFDETRModel model(modelPath, device);
+  std::cout << "Initializing model: " << model_path << " on " << device << '\n';
+  rfdetr::RFDETRModel model(model_path, device);
 
   std::vector<cv::Mat> images;
 
-  // Check if input is a directory, video, or image
-  if (fs::is_directory(inputPath)) {
+  if (fs::is_directory(input_path)) {
     std::vector<fs::path> paths;
-    for (const auto &entry : fs::directory_iterator(inputPath)) {
+    for (const auto &entry : fs::directory_iterator(input_path)) {
       std::string ext = entry.path().extension().string();
       std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
       if (ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".bmp") {
@@ -115,96 +114,94 @@ int main(int argc, char **argv) {
     std::sort(paths.begin(), paths.end());
     for (const auto &p : paths) {
       cv::Mat img = cv::imread(p.string());
-      if (!img.empty())
+      if (!img.empty()) {
         images.push_back(img);
+      }
     }
     if (images.empty()) {
-      std::cerr << "Error: No images found in directory " << inputPath
-                << std::endl;
+      std::cerr << "Error: No images found in directory " << input_path << '\n';
       return 1;
     }
-    std::cout << "Loaded " << images.size() << " images from directory."
-              << std::endl;
-  } else if (inputPath.find(".mp4") != std::string::npos ||
-             inputPath.find(".avi") != std::string::npos) {
-    cv::VideoCapture cap(inputPath);
+    std::cout << "Loaded " << images.size() << " images from directory.\n";
+  } else if (input_path.find(".mp4") != std::string::npos ||
+             input_path.find(".avi") != std::string::npos) {
+    cv::VideoCapture cap(input_path);
     if (!cap.isOpened()) {
-      std::cerr << "Error: Could not open video " << inputPath << std::endl;
+      std::cerr << "Error: Could not open video " << input_path << '\n';
       return 1;
     }
     cv::Mat frame;
     int count = 0;
-    while (count < numIterations + warmupIterations && cap.read(frame)) {
+    while (count < num_iterations + warmup_iterations && cap.read(frame)) {
       images.push_back(frame.clone());
-      count++;
+      ++count;
     }
     cap.release();
     if (images.empty()) {
-      std::cerr << "Error: No frames could be read from video " << inputPath
-                << std::endl;
+      std::cerr << "Error: No frames could be read from video " << input_path
+                << '\n';
       return 1;
     }
-    std::cout << "Loaded " << images.size() << " frames from video."
-              << std::endl;
+    std::cout << "Loaded " << images.size() << " frames from video.\n";
   } else {
-    cv::Mat img = cv::imread(inputPath);
+    cv::Mat img = cv::imread(input_path);
     if (img.empty()) {
-      std::cerr << "Error: Could not load image " << inputPath << std::endl;
+      std::cerr << "Error: Could not load image " << input_path << '\n';
       return 1;
     }
     images.push_back(img);
   }
 
-  std::cout << "Running " << warmupIterations << " warmup iterations..."
-            << std::endl;
-  for (int i = 0; i < warmupIterations; ++i) {
-    std::vector<rfdetr::Detection> dets;
+  std::cout << "Running " << warmup_iterations << " warmup iterations...\n";
+  for (int i = 0; i < warmup_iterations; ++i) {
+    std::vector<detectiondata::Detection> dets;
     rfdetr::Timings timings;
     model.predict(images[i % images.size()], dets, timings);
   }
 
-  std::cout << "Running " << numIterations << " benchmark iterations..."
-            << std::endl;
+  std::cout << "Running " << num_iterations << " benchmark iterations...\n";
   std::vector<float> pre_times, ort_times, post_times, total_processing_times;
 
-  for (int i = 0; i < numIterations; ++i) {
-    if (sleepPerImage > 0) {
+  for (int i = 0; i < num_iterations; ++i) {
+    if (sleep_per_image > 0.0F) {
       std::this_thread::sleep_for(
-          std::chrono::milliseconds(static_cast<int>(sleepPerImage * 1000)));
+          std::chrono::milliseconds(static_cast<int>(sleep_per_image * 1000)));
     }
-    std::vector<rfdetr::Detection> dets;
+    std::vector<detectiondata::Detection> dets;
     rfdetr::Timings timings;
     model.predict(images[i % images.size()], dets, timings);
 
-    float total = timings.preprocess + timings.ort_run + timings.postprocess;
+    const float total = timings.preprocess + timings.ort_run + timings.postprocess;
     pre_times.push_back(timings.preprocess);
     ort_times.push_back(timings.ort_run);
     post_times.push_back(timings.postprocess);
     total_processing_times.push_back(total);
 
     if (verbose) {
-      printf("Iteration %3d: Pre: %6.2fms, ORT: %6.2fms, Post: %6.2fms, Total: "
-             "%6.2fms\n",
-             i + 1, timings.preprocess, timings.ort_run, timings.postprocess,
-             total);
+      std::printf(
+          "Iteration %3d: Pre: %6.2fms, ORT: %6.2fms, Post: %6.2fms, Total: "
+          "%6.2fms\n",
+          i + 1, timings.preprocess, timings.ort_run, timings.postprocess,
+          total);
     } else if ((i + 1) % 10 == 0) {
-      std::cout << "Iteration " << (i + 1) << "/" << numIterations << std::endl;
+      std::cout << "Iteration " << (i + 1) << "/" << num_iterations << '\n';
     }
   }
 
-  auto pre_stats = calculateStats(pre_times);
-  auto ort_stats = calculateStats(ort_times);
-  auto post_stats = calculateStats(post_times);
-  auto total_stats = calculateStats(total_processing_times);
-  double fps = total_stats.median > 0.0f ? (1000.0 / total_stats.median) : 0.0;
+  const auto pre_stats = calculateStats(pre_times);
+  const auto ort_stats = calculateStats(ort_times);
+  const auto post_stats = calculateStats(post_times);
+  const auto total_stats = calculateStats(total_processing_times);
+  const double fps =
+      total_stats.median > 0.0F ? (1000.0 / total_stats.median) : 0.0;
 
-  std::string outputFilename = "benchmark_cpp_" + device + ".json";
-  std::ofstream ofs(outputFilename);
+  const std::string output_filename = "benchmark_cpp_" + device + ".json";
+  std::ofstream ofs(output_filename);
   ofs << "{\n"
       << "  \"implementation\": \"C++\",\n"
       << "  \"device\": \"" << jsonEscape(device) << "\",\n"
-      << "  \"num_iterations\": " << numIterations << ",\n"
-      << "  \"data_source\": \"" << jsonEscape(inputPath) << "\",\n"
+      << "  \"num_iterations\": " << num_iterations << ",\n"
+      << "  \"data_source\": \"" << jsonEscape(input_path) << "\",\n"
       << "  \"metrics\": {\n"
       << "    \"preprocessing\": {\"mean\": " << pre_stats.mean
       << ", \"median\": " << pre_stats.median << ", \"std\": " << pre_stats.std
@@ -225,20 +222,19 @@ int main(int argc, char **argv) {
       << "  },\n"
       << "  \"iterations\": [\n";
 
-  for (int i = 0; i < numIterations; ++i) {
+  for (int i = 0; i < num_iterations; ++i) {
     ofs << "    {\n"
         << "      \"index\": " << i + 1 << ",\n"
         << "      \"preprocessing\": " << pre_times[i] << ",\n"
         << "      \"ort_run\": " << ort_times[i] << ",\n"
         << "      \"postprocessing\": " << post_times[i] << ",\n"
         << "      \"total\": " << total_processing_times[i] << "\n"
-        << "    }" << (i == numIterations - 1 ? "" : ",") << "\n";
+        << "    }" << (i == num_iterations - 1 ? "" : ",") << "\n";
   }
 
   ofs << "  ]\n"
       << "}\n";
 
-  std::cout << "Results saved to " << outputFilename << std::endl;
-
+  std::cout << "Results saved to " << output_filename << '\n';
   return 0;
 }

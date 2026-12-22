@@ -83,7 +83,7 @@ detections, timings = model.predict("assets/drone.jpg")
 
 # Print results
 for det in detections:
-    print(f"Label: {det.label}, Score: {det.score:.2f}, Box: {det.unnormalized_box}")
+    print(f"Label: {det.class_id}, Score: {det.conf:.2f}, Box: {det.box.to_list()}")
 ```
 
 ### Using an OpenCV Image

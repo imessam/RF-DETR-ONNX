@@ -30,8 +30,8 @@ target_link_libraries(
   test_utils
   PRIVATE
   rfdetr_onnx
-  gtest
-  gtest_main
+  GTest::gtest
+  GTest::gtest_main
 )
 
 add_executable(
@@ -41,12 +41,16 @@ add_executable(
 
 target_include_directories(test_model PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../include)
 
+target_compile_definitions(test_model PRIVATE
+  "SOURCE_ROOT_RFDETR=${CMAKE_CURRENT_LIST_DIR}/../../"
+)
+
 target_link_libraries(
   test_model
   PRIVATE
   rfdetr_onnx
-  gtest
-  gtest_main
+  GTest::gtest
+  GTest::gtest_main
 )
 
 include(GoogleTest)

@@ -19,6 +19,9 @@ void print_usage(const char *program_name) {
       << "  --max_frames INT    Optional max frames to process (0 = all, "
          "default: 0)\n"
       << "  --device STRING     Device to use: 'gpu' or 'cpu' (default: gpu)\n"
+      << "  --provider STRING   Provider filter: auto|tensorrt|cuda|cpu "
+         "(default: auto)\n"
+      << "  --trt-cache PATH    Optional TensorRT engine cache directory\n"
       << "  --help              Show this help message\n";
 }
 
@@ -30,6 +33,8 @@ struct Args {
   int max_boxes = rfdetr::DEFAULT_MAX_NUMBER_BOXES;
   size_t max_frames = 0; // 0 = process entire video
   std::string device = "gpu";
+  std::string provider = "auto";
+  std::string trt_cache_path;
   bool show_help = false;
 };
 
@@ -69,8 +74,12 @@ bool parse_args(int argc, char **argv, Args &args) {
       }
     } else if (arg == "--device" && i + 1 < argc) {
       args.device = argv[++i];
+    } else if (arg == "--provider" && i + 1 < argc) {
+      args.provider = argv[++i];
+    } else if (arg == "--trt-cache" && i + 1 < argc) {
+      args.trt_cache_path = argv[++i];
     } else {
-      std::cerr << "Unknown argument: " << arg << std::endl;
+      std::cerr << "Unknown argument: " << arg << '\n';
       return false;
     }
   }
@@ -96,24 +105,25 @@ int main(int argc, char **argv) {
   }
 
   try {
-    std::cout << "Initializing RF-DETR model..." << std::endl;
-    rfdetr::RFDETRModel model(args.model_path, args.device);
+    std::cout << "Initializing RF-DETR model..." << '\n';
+    const auto provider = rfdetr::providerFromString(args.provider);
+    rfdetr::RFDETRModel model(args.model_path, args.device, provider,
+                              args.trt_cache_path);
 
     cv::VideoCapture cap(args.video_path);
     if (!cap.isOpened()) {
-      std::cerr << "Error: Could not open video: " << args.video_path
-                << std::endl;
+      std::cerr << "Error: Could not open video: " << args.video_path << '\n';
       return 1;
     }
 
-    int width = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_WIDTH));
-    int height = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_HEIGHT));
+    const int width = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_WIDTH));
+    const int height = static_cast<int>(cap.get(cv::CAP_PROP_FRAME_HEIGHT));
     double fps = cap.get(cv::CAP_PROP_FPS);
     if (fps <= 0.0) {
       fps = 30.0;
     }
 
-    std::filesystem::path out_p(args.output_path);
+    const std::filesystem::path out_p(args.output_path);
     if (out_p.has_parent_path() && !out_p.parent_path().empty()) {
       std::filesystem::create_directories(out_p.parent_path());
     }
@@ -122,49 +132,49 @@ int main(int argc, char **argv) {
     cv::VideoWriter writer(args.output_path, fourcc, fps,
                            cv::Size(width, height));
     if (!writer.isOpened()) {
-      // Fallback to widely supported MPEG-4 codec when H.264 encoder is absent
       fourcc = cv::VideoWriter::fourcc('m', 'p', '4', 'v');
       writer.open(args.output_path, fourcc, fps, cv::Size(width, height));
     }
     if (!writer.isOpened()) {
       std::cerr << "Error: Could not open output video: " << args.output_path
-                << std::endl;
+                << '\n';
       return 1;
     }
 
-    std::cout << "Processing video..." << std::endl;
+    std::cout << "Processing video..." << '\n';
 
     cv::Mat frame;
     size_t frame_count = 0;
     while (cap.read(frame)) {
-      std::vector<rfdetr::Detection> detections;
+      std::vector<detectiondata::Detection> detections;
       rfdetr::Timings timings;
       model.predict(frame, detections, timings, args.threshold, args.max_boxes);
 
       cv::Mat annotated;
-      double current_fps = timings.total > 0.0f ? (1000.0 / timings.total) : 0.0;
+      const double current_fps =
+          timings.total > 0.0F ? (1000.0 / timings.total) : 0.0;
       rfdetr::drawDetections(frame, detections, annotated, current_fps);
       writer.write(annotated);
 
       ++frame_count;
       if (frame_count % 50 == 0) {
-        std::cout << "Processed " << frame_count << " frames..." << std::endl;
-        std::cout << "  - PRE:   " << timings.preprocess << " ms" << std::endl;
-        std::cout << "  - ORT:   " << timings.ort_run << " ms" << std::endl;
-        std::cout << "  - POST:  " << timings.postprocess << " ms" << std::endl;
-        std::cout << "  - TOTAL: " << timings.total << " ms (" << current_fps
-                  << " FPS)" << std::endl;
+        std::cout << "Processed " << frame_count << " frames...\n"
+                  << "  - PRE:   " << timings.preprocess << " ms\n"
+                  << "  - ORT:   " << timings.ort_run << " ms\n"
+                  << "  - POST:  " << timings.postprocess << " ms\n"
+                  << "  - TOTAL: " << timings.total << " ms (" << current_fps
+                  << " FPS)\n";
       }
       if (args.max_frames > 0 && frame_count >= args.max_frames) {
         break;
       }
     }
 
-    std::cout << "Done! Saved to: " << args.output_path << std::endl;
+    std::cout << "Done! Saved to: " << args.output_path << '\n';
     return 0;
 
   } catch (const std::exception &e) {
-    std::cerr << "Error: " << e.what() << std::endl;
+    std::cerr << "Error: " << e.what() << '\n';
     return 1;
   }
 }

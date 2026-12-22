@@ -1,8 +1,11 @@
 #include "onnx_runtime.hpp"
 #include "logger.hpp"
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstring>
+#include <filesystem>
+#include <sstream>
 #include <stdexcept>
 #include <thread>
 
@@ -11,12 +14,54 @@ namespace rfdetr {
 namespace {
 
 // Process-wide Ort::Env singleton as recommended by ONNX Runtime documentation.
-Ort::Env &sharedOrtEnv() {
+auto sharedOrtEnv() -> Ort::Env & {
   static Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "RFDETRModel");
   return env;
 }
 
-const char *tensor_type_to_string(ONNXTensorElementDataType type) {
+auto toLowerAscii(std::string_view sv) -> std::string {
+  std::string out(sv);
+  std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return out;
+}
+
+} // namespace
+
+auto providerFromString(std::string_view provider) -> Provider {
+  const std::string p = toLowerAscii(provider);
+  if (p == "auto" || p.empty()) {
+    return Provider::AUTO;
+  }
+  if (p == "tensorrt" || p == "trt") {
+    return Provider::TensorRT;
+  }
+  if (p == "cuda") {
+    return Provider::CUDA;
+  }
+  if (p == "cpu") {
+    return Provider::CPU;
+  }
+  throw std::invalid_argument("Unsupported provider '" + std::string(provider) +
+                              "'. Expected 'auto', 'tensorrt', 'cuda', or 'cpu'.");
+}
+
+auto providerToString(Provider provider) -> std::string_view {
+  switch (provider) {
+  case Provider::AUTO:
+    return "auto";
+  case Provider::TensorRT:
+    return "tensorrt";
+  case Provider::CUDA:
+    return "cuda";
+  case Provider::CPU:
+    return "cpu";
+  }
+  return "auto";
+}
+
+auto tensor_type_to_string(ONNXTensorElementDataType type) -> const char * {
   switch (type) {
   case ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT:
     return "float";
@@ -51,50 +96,44 @@ const char *tensor_type_to_string(ONNXTensorElementDataType type) {
   }
 }
 
-std::string shape_to_string(const std::vector<int64_t> &shape) {
-  std::stringstream ss;
+auto shape_to_string(const std::vector<int64_t> &shape) -> std::string {
+  std::ostringstream ss;
   ss << "[";
   for (size_t i = 0; i < shape.size(); ++i) {
-    if (i > 0)
+    if (i > 0) {
       ss << ", ";
+    }
     ss << shape[i];
   }
   ss << "]";
   return ss.str();
 }
 
-std::string to_lower_ascii(std::string s) {
-  std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
-  });
-  return s;
-}
-
-} // namespace
-
-OnnxRuntimeSession::OnnxRuntimeSession(const std::string &model_path,
-                                       const std::string &device)
+OnnxRuntimeSession::OnnxRuntimeSession(std::string_view model_path,
+                                       std::string_view device,
+                                       Provider try_provider,
+                                       std::string_view trt_cache_path)
     : memory_info_(
-          // Descriptor for memory location. Creates CPU RAM info with an Arena
-          // allocator. Arena pre-allocates a large pool to speed up internal
-          // model operations.
-          Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault)) {
+          Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault)),
+      try_provider_(try_provider), trt_cache_path_(trt_cache_path) {
 
-  LOG_INFO("Initializing ONNX Runtime session...");
-  LOG_INFO("Model path: " << model_path);
-  LOG_INFO("Device preference: " << device);
+  logger::info(my_name_) << "Initializing ONNX Runtime session...";
+  logger::info(my_name_) << "Model path: " << model_path;
+  logger::info(my_name_) << "Device preference: " << device;
+  logger::info(my_name_) << "Provider filter: " << providerToString(try_provider_);
+  logger::info(my_name_) << "ORT_API_VERSION: " << ORT_API_VERSION;
 
-  auto providers = this->getBestProviders(device);
-
+  const auto providers = getBestProviders(device);
   {
-    std::stringstream ss;
+    std::ostringstream ss;
     ss << "Available providers discovered: ";
     for (size_t i = 0; i < providers.size(); ++i) {
-      ss << (i ? ", " : "") << providers[i];
+      ss << (i != 0U ? ", " : "") << providers[i];
     }
-    LOG_INFO(ss.str());
+    logger::info(my_name_) << ss.str();
   }
 
+  const std::string model_path_str(model_path);
   bool success = false;
   std::string last_error;
   auto &env = sharedOrtEnv();
@@ -102,10 +141,9 @@ OnnxRuntimeSession::OnnxRuntimeSession(const std::string &model_path,
 
   for (const auto &provider : providers) {
     try {
-      LOG_INFO("Attempting to use " << provider << "...");
+      logger::info(my_name_) << "Attempting to use " << provider << "...";
       Ort::SessionOptions session_options;
 
-      // Use available hardware concurrency (0 lets ORT pick default)
       if (hw_threads > 0) {
         session_options.SetIntraOpNumThreads(static_cast<int>(hw_threads));
       }
@@ -114,99 +152,112 @@ OnnxRuntimeSession::OnnxRuntimeSession(const std::string &model_path,
 
       if (provider == "TensorrtExecutionProvider") {
         OrtTensorRTProviderOptions trt_options{};
+        trt_options.trt_fp16_enable = 1;
+        if (!trt_cache_path_.empty()) {
+          std::filesystem::create_directories(trt_cache_path_);
+          trt_options.trt_engine_cache_enable = 1;
+          trt_options.trt_engine_cache_path = trt_cache_path_.c_str();
+        }
         session_options.AppendExecutionProvider_TensorRT(trt_options);
       } else if (provider == "CUDAExecutionProvider") {
         OrtCUDAProviderOptions cuda_options{};
         session_options.AppendExecutionProvider_CUDA(cuda_options);
       }
 
-      this->session_ = std::make_unique<Ort::Session>(
-          env, model_path.c_str(), session_options);
-
-      this->active_provider_ = provider;
+      session_ = std::make_unique<Ort::Session>(env, model_path_str.c_str(),
+                                                session_options);
+      active_provider_ = provider;
       success = true;
-      LOG_INFO("Successfully initialized with " << provider);
+      logger::info(my_name_) << "Successfully initialized with " << provider;
       break;
     } catch (const Ort::Exception &e) {
       last_error = e.what();
-      LOG_WARN("Provider " << provider << " failed: " << last_error
-                           << ". Trying next...");
+      logger::warn(my_name_)
+          << "Provider " << provider << " failed: " << last_error
+          << ". Trying next...";
     }
   }
 
   if (!success) {
-    LOG_ERR("Failed to load ONNX model even with CPU fallback: " << last_error);
+    logger::err(my_name_)
+        << "Failed to load ONNX model even with CPU fallback: " << last_error;
     throw std::runtime_error(
         "Failed to load ONNX model even with CPU fallback: " + last_error);
   }
 
-  this->cacheModelMetadata();
+  cacheModelMetadata();
 }
 
 void OnnxRuntimeSession::cacheModelMetadata() {
-  LOG_INFO("Extracting model metadata...");
+  logger::info(my_name_) << "Extracting model metadata...";
   try {
     Ort::AllocatorWithDefaultOptions allocator;
 
-    // Input metadata
-    auto input_name_allocated =
-        this->session_->GetInputNameAllocated(0, allocator);
-    this->input_name_ = input_name_allocated.get();
+#if ORT_API_VERSION <= 11
+    input_name_ = session_->GetInputName(0, allocator);
+#else
+    auto input_name_allocated = session_->GetInputNameAllocated(0, allocator);
+    input_name_ = input_name_allocated.get();
+#endif
 
-    auto input_type_info = this->session_->GetInputTypeInfo(0);
+    auto input_type_info = session_->GetInputTypeInfo(0);
     auto input_tensor_info = input_type_info.GetTensorTypeAndShapeInfo();
-    this->input_shape_ = input_tensor_info.GetShape();
-    this->input_type_ = input_tensor_info.GetElementType();
+    input_shape_ = input_tensor_info.GetShape();
+    input_type_ = input_tensor_info.GetElementType();
 
-    LOG_INFO("Input metadata:");
-    LOG_INFO("  - Name:  " << this->input_name_);
-    LOG_INFO("  - Shape: " << shape_to_string(this->input_shape_));
-    LOG_INFO("  - Type:  " << tensor_type_to_string(this->input_type_));
+    logger::info(my_name_) << "Input metadata:";
+    logger::info(my_name_) << "  - Name:  " << input_name_;
+    logger::info(my_name_) << "  - Shape: " << shape_to_string(input_shape_);
+    logger::info(my_name_)
+        << "  - Type:  " << tensor_type_to_string(input_type_);
 
-    // Output metadata - store strings in output_names_ so output_name_ptrs_
-    // stay valid for the lifetime of this session.
-    this->num_outputs_ = this->session_->GetOutputCount();
-    this->output_names_.clear();
-    this->output_name_ptrs_.clear();
-    this->output_names_.reserve(this->num_outputs_);
-    this->output_name_ptrs_.reserve(this->num_outputs_);
+    num_outputs_ = session_->GetOutputCount();
+    output_names_.clear();
+    output_name_ptrs_.clear();
+    output_names_.reserve(num_outputs_);
+    output_name_ptrs_.reserve(num_outputs_);
 
-    LOG_INFO("Output metadata (" << this->num_outputs_ << " outputs):");
+    logger::info(my_name_)
+        << "Output metadata (" << num_outputs_ << " outputs):";
 
-    for (size_t i = 0; i < this->num_outputs_; ++i) {
+    for (size_t i = 0; i < num_outputs_; ++i) {
+#if ORT_API_VERSION <= 11
+      std::string name = session_->GetOutputName(i, allocator);
+#else
       auto output_name_allocated =
-          this->session_->GetOutputNameAllocated(i, allocator);
+          session_->GetOutputNameAllocated(i, allocator);
       std::string name = output_name_allocated.get();
-      this->output_names_.emplace_back(name);
+#endif
+      output_names_.emplace_back(name);
 
-      auto output_type_info = this->session_->GetOutputTypeInfo(i);
+      auto output_type_info = session_->GetOutputTypeInfo(i);
       auto output_tensor_info = output_type_info.GetTensorTypeAndShapeInfo();
       auto shape = output_tensor_info.GetShape();
       auto type = output_tensor_info.GetElementType();
 
-      LOG_INFO("  Output " << i << ":");
-      LOG_INFO("    - Name:  " << name);
-      LOG_INFO("    - Shape: " << shape_to_string(shape));
-      LOG_INFO("    - Type:  " << tensor_type_to_string(type));
+      logger::info(my_name_) << "  Output " << i << ":";
+      logger::info(my_name_) << "    - Name:  " << name;
+      logger::info(my_name_) << "    - Shape: " << shape_to_string(shape);
+      logger::info(my_name_) << "    - Type:  " << tensor_type_to_string(type);
     }
 
-    for (const auto &name : this->output_names_) {
-      this->output_name_ptrs_.push_back(name.c_str());
+    for (const auto &name : output_names_) {
+      output_name_ptrs_.push_back(name.c_str());
     }
 
-    LOG_INFO("ONNX Runtime session ready.");
-
+    logger::info(my_name_) << "ONNX Runtime session ready.";
   } catch (const Ort::Exception &e) {
-    LOG_ERR("Error during model metadata extraction: " << e.what());
+    logger::err(my_name_)
+        << "Error during model metadata extraction: " << e.what();
     throw std::runtime_error(
         std::string("Error during model metadata extraction: ") + e.what());
   }
 }
 
 void OnnxRuntimeSession::warmup() {
-  if (this->active_provider_ == "TensorrtExecutionProvider" ||
-      this->active_provider_ == "CUDAExecutionProvider") {
-    std::vector<int64_t> warmup_shape = this->input_shape_;
+  if (active_provider_ == "TensorrtExecutionProvider" ||
+      active_provider_ == "CUDAExecutionProvider") {
+    std::vector<int64_t> warmup_shape = input_shape_;
     for (auto &dim : warmup_shape) {
       if (dim <= 0) {
         dim = 1;
@@ -214,38 +265,34 @@ void OnnxRuntimeSession::warmup() {
     }
     if (warmup_shape.size() != 4 || warmup_shape[2] <= 1 ||
         warmup_shape[3] <= 1) {
-      LOG_WARN("Skipping GPU warmup for dynamic/unsupported shape: "
-               << shape_to_string(this->input_shape_));
+      logger::warn(my_name_)
+          << "Skipping GPU warmup for dynamic/unsupported shape: "
+          << shape_to_string(input_shape_);
       return;
     }
 
-    LOG_INFO("Warming up GPU...");
+    logger::info(my_name_) << "Warming up GPU...";
 
     size_t total_size = 1;
-    for (auto dim : warmup_shape)
+    for (auto dim : warmup_shape) {
       total_size *= static_cast<size_t>(dim);
+    }
 
-    std::vector<float> dummy_f32(total_size, 0.0f);
-    std::vector<uint16_t> fp16_buf; // populated by createInputTensor if needed
+    std::vector<float> dummy_f32(total_size, 0.0F);
+    std::vector<uint16_t> fp16_buf;
     Ort::Value dummy_tensor = createInputTensor(
         dummy_f32.data(), dummy_f32.size(), warmup_shape, fp16_buf);
 
-    const char *input_names[] = {this->input_name_.c_str()};
-    this->session_->Run(Ort::RunOptions{nullptr}, input_names, &dummy_tensor, 1,
-                        this->output_name_ptrs_.data(), this->num_outputs_);
+    const std::array<const char *, 1> input_names = {input_name_.c_str()};
+    session_->Run(Ort::RunOptions{nullptr}, input_names.data(), &dummy_tensor,
+                  1, output_name_ptrs_.data(), num_outputs_);
 
-    LOG_INFO("Warmup complete.");
+    logger::info(my_name_) << "Warmup complete.";
   }
 }
 
 void OnnxRuntimeSession::run(const cv::Mat &input_data,
                              std::vector<cv::Mat> &outputs) {
-  // Thread-safety: Ort::Session::Run() is documented as thread-safe for
-  // concurrent calls on the same Session object. All variables below are
-  // per-call locals; the only shared state (session_, memory_info_,
-  // input_name_, output_names_, output_name_ptrs_) is read-only after
-  // construction.
-
   if (input_data.dims != 4 || input_data.type() != CV_32F) {
     throw std::invalid_argument(
         "OnnxRuntimeSession::run expects a 4D CV_32F NCHW input tensor");
@@ -253,30 +300,23 @@ void OnnxRuntimeSession::run(const cv::Mat &input_data,
 
   cv::Mat input = input_data.isContinuous() ? input_data : input_data.clone();
 
-  // Create ONNX tensor from OpenCV Mat
   std::vector<int64_t> input_tensor_shape = {
-      input.size[0], // batch size
-      input.size[1], // channels
-      input.size[2], // height
-      input.size[3]  // width
-  };
+      input.size[0], input.size[1], input.size[2], input.size[3]};
 
-  // Build the input tensor, converting to fp16 if the model requires it.
-  // For fp32 models, wraps external memory (cv::Mat) zero-copy.
   std::vector<uint16_t> fp16_buf;
   Ort::Value input_tensor = createInputTensor(input.ptr<float>(), input.total(),
                                               input_tensor_shape, fp16_buf);
 
-  const char *input_names[] = {this->input_name_.c_str()};
+  const std::array<const char *, 1> input_names = {input_name_.c_str()};
 
-  auto output_tensors = this->session_->Run(
-      Ort::RunOptions{nullptr}, input_names, &input_tensor, 1,
-      this->output_name_ptrs_.data(), this->num_outputs_);
+  auto output_tensors = session_->Run(
+      Ort::RunOptions{nullptr}, input_names.data(), &input_tensor, 1,
+      output_name_ptrs_.data(), num_outputs_);
 
-  // Convert each output tensor to an owning CV_32F cv::Mat, handling both
-  // float32 and float16 outputs safely (never over-reading fp16 buffers).
+  // Convert each output tensor to an owning CV_32F cv::Mat, safely converting
+  // IEEE-754 FLOAT16 outputs without buffer over-read.
   outputs.clear();
-  outputs.reserve(this->num_outputs_);
+  outputs.reserve(num_outputs_);
 
   for (size_t i = 0; i < output_tensors.size(); ++i) {
     auto tensor_info = output_tensors[i].GetTensorTypeAndShapeInfo();
@@ -286,15 +326,15 @@ void OnnxRuntimeSession::run(const cv::Mat &input_data,
 
     std::vector<int> cv_shape;
     cv_shape.reserve(shape.size());
-    for (auto dim : shape)
+    for (auto dim : shape) {
       cv_shape.push_back(static_cast<int>(dim));
+    }
 
     if (elem_type == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) {
       float *tensor_data = output_tensors[i].GetTensorMutableData<float>();
       outputs.push_back(cv::Mat(cv_shape, CV_32F, tensor_data).clone());
     } else if (elem_type == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16) {
-      const uint16_t *fp16_data =
-          output_tensors[i].GetTensorData<uint16_t>();
+      const auto *fp16_data = output_tensors[i].GetTensorData<uint16_t>();
       cv::Mat out_f32(cv_shape, CV_32F);
       if (elem_count > 0) {
         // OpenCV's cv::convertFp16 expects CV_16S storage for IEEE-754 fp16
@@ -316,73 +356,79 @@ void OnnxRuntimeSession::run(const cv::Mat &input_data,
   }
 }
 
-Ort::Value OnnxRuntimeSession::createInputTensor(
-    const float *data_f32, size_t element_count,
-    const std::vector<int64_t> &shape, std::vector<uint16_t> &fp16_buf) {
+auto OnnxRuntimeSession::createInputTensor(const float *data_f32,
+                                           size_t element_count,
+                                           const std::vector<int64_t> &shape,
+                                           std::vector<uint16_t> &fp16_buf)
+    const -> Ort::Value {
 
   if (input_type_ == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16) {
-    // Convert float32 -> float16 (IEEE 754 half-precision) via OpenCV SIMD helper
     cv::Mat src(1, static_cast<int>(element_count), CV_32F,
                 const_cast<float *>(data_f32));
     fp16_buf.resize(element_count);
     cv::Mat dst(1, static_cast<int>(element_count), CV_16S, fp16_buf.data());
     cv::convertFp16(src, dst);
-    // If OpenCV reallocated dst (e.g. stride mismatch), copy back into fp16_buf
     if (dst.data != reinterpret_cast<uchar *>(fp16_buf.data())) {
       std::memcpy(fp16_buf.data(), dst.data, element_count * sizeof(uint16_t));
     }
 
     return Ort::Value::CreateTensor(
-        this->memory_info_, static_cast<void *>(fp16_buf.data()),
+        memory_info_, static_cast<void *>(fp16_buf.data()),
         fp16_buf.size() * sizeof(uint16_t), shape.data(), shape.size(),
         ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16);
   }
 
-  // Default: float32 — wrap the caller's buffer directly (zero-copy).
   return Ort::Value::CreateTensor<float>(
-      this->memory_info_, const_cast<float *>(data_f32), element_count,
-      shape.data(), shape.size());
+      memory_info_, const_cast<float *>(data_f32), element_count, shape.data(),
+      shape.size());
 }
 
-std::vector<int64_t> OnnxRuntimeSession::getInputShape() const {
-  return this->input_shape_;
+auto OnnxRuntimeSession::getInputShape() const -> std::vector<int64_t> {
+  return input_shape_;
 }
 
-std::string OnnxRuntimeSession::getInputName() const {
-  return this->input_name_;
+auto OnnxRuntimeSession::getInputName() const -> std::string {
+  return input_name_;
 }
 
-const std::vector<std::string> &OnnxRuntimeSession::getOutputNames() const {
-  return this->output_names_;
+auto OnnxRuntimeSession::getOutputNames() const
+    -> const std::vector<std::string> & {
+  return output_names_;
 }
 
-std::string OnnxRuntimeSession::getActiveProvider() const {
-  return this->active_provider_;
+auto OnnxRuntimeSession::getActiveProvider() const -> std::string {
+  return active_provider_;
 }
 
-std::vector<std::string>
-OnnxRuntimeSession::getBestProviders(const std::string &device) {
-  std::string device_norm = to_lower_ascii(device);
+auto OnnxRuntimeSession::getBestProviders(std::string_view device) const
+    -> std::vector<std::string> {
+  const std::string device_norm = toLowerAscii(device);
   if (device_norm != "gpu" && device_norm != "cpu") {
-    throw std::invalid_argument("Unsupported device '" + device +
+    throw std::invalid_argument("Unsupported device '" + std::string(device) +
                                 "'. Expected 'gpu' or 'cpu'.");
   }
 
-  auto available_providers = Ort::GetAvailableProviders();
+  const auto available_providers = Ort::GetAvailableProviders();
   std::vector<std::string> providers;
 
   auto add_if_available = [&](const std::string &name) {
     if (std::find(available_providers.begin(), available_providers.end(),
-                  name) != available_providers.end())
+                  name) != available_providers.end()) {
       providers.push_back(name);
+    }
   };
 
-  if (device_norm == "gpu") {
-    add_if_available("TensorrtExecutionProvider");
-    add_if_available("CUDAExecutionProvider");
+  if (device_norm == "gpu" && try_provider_ != Provider::CPU) {
+    if (try_provider_ == Provider::TensorRT ||
+        try_provider_ == Provider::AUTO) {
+      add_if_available("TensorrtExecutionProvider");
+    }
+    if (try_provider_ == Provider::CUDA || try_provider_ == Provider::AUTO) {
+      add_if_available("CUDAExecutionProvider");
+    }
   }
 
-  providers.push_back("CPUExecutionProvider");
+  providers.emplace_back("CPUExecutionProvider");
   return providers;
 }
 

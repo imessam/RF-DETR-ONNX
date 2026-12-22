@@ -1,113 +1,112 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <onnxruntime_cxx_api.h>
 #include <opencv2/opencv.hpp>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace rfdetr {
 
 /**
- * @brief Wrapper class for ONNX Runtime session management
+ * @brief Preferred ONNX Runtime execution provider filter.
+ */
+enum class Provider : std::uint8_t { AUTO, TensorRT, CUDA, CPU };
+
+/**
+ * @brief Parse a provider string ("auto", "tensorrt", "cuda", "cpu").
+ * @throws std::invalid_argument on unrecognized value.
+ */
+[[nodiscard]] auto providerFromString(std::string_view provider) -> Provider;
+
+/**
+ * @brief Convert a Provider enum value to its lowercase name.
+ */
+[[nodiscard]] auto providerToString(Provider provider) -> std::string_view;
+
+/**
+ * @brief Convert ONNX element type enum to a human-readable name.
+ */
+[[nodiscard]] auto tensor_type_to_string(ONNXTensorElementDataType type)
+    -> const char *;
+
+/**
+ * @brief Format a tensor shape vector as "[d0, d1, ...]".
+ */
+[[nodiscard]] auto shape_to_string(const std::vector<int64_t> &shape)
+    -> std::string;
+
+/**
+ * @brief Wrapper class for managing an ONNX Runtime inference session.
  *
- * Handles model loading, execution provider selection, and inference execution.
- * Uses RAII for automatic resource management.
+ * Supports automatic execution provider selection (TensorRT, CUDA, CPU),
+ * optional TensorRT FP16 engine caching, dynamic-batch safe warmup, and
+ * memory-safe IEEE-754 FP16 input/output conversion.
  */
 class OnnxRuntimeSession {
 public:
   /**
-   * @brief Initialize ONNX Runtime session with the best available provider
-   * @param modelPath Path to the ONNX model file
-   * @param device Device preference ("gpu" or "cpu")
-   * @throws std::runtime_error if model loading fails
+   * @brief Initialize an ONNX Runtime session.
+   * @param model_path     Path to the ONNX model file.
+   * @param device         Device preference ("gpu" or "cpu").
+   * @param try_provider   Preferred execution provider filter.
+   * @param trt_cache_path Optional TensorRT engine cache directory.
    */
-  OnnxRuntimeSession(const std::string &modelPath,
-                     const std::string &device = "gpu");
+  explicit OnnxRuntimeSession(std::string_view model_path,
+                              std::string_view device = "gpu",
+                              Provider try_provider = Provider::AUTO,
+                              std::string_view trt_cache_path = "");
 
   /**
-   * @brief Run inference on input data
-   * @param inputData Input image tensor (1, C, H, W)
-   * @param outputs Output tensors from the model
-   */
-  void run(const cv::Mat &inputData, std::vector<cv::Mat> &outputs);
-
-  /**
-   * @brief Get the expected input shape of the model
-   * @return Vector containing input dimensions [batch, channels, height, width]
-   */
-  std::vector<int64_t> getInputShape() const;
-
-  /**
-   * @brief Perform a warmup run to initialize GPU/TensorRT resources
-   *
-   * Highly recommended for GPU providers to avoid latency spikes on the first
-   * inference.
+   * @brief Perform a warmup run on GPU/TensorRT execution providers.
    */
   void warmup();
 
   /**
-   * @brief Get the name of the input tensor
-   * @return Input tensor name
+   * @brief Run inference and return owning CV_32F output matrices.
+   * @param input_data 4D CV_32F NCHW input tensor.
+   * @param outputs    Vector populated with owning CV_32F output mats.
+   *
+   * @note Thread-safe for concurrent calls on the same session instance.
    */
-  std::string getInputName() const;
+  void run(const cv::Mat &input_data, std::vector<cv::Mat> &outputs);
 
-  /**
-   * @brief Get the names of all output tensors
-   * @return Vector of output tensor names in graph order
-   */
-  const std::vector<std::string> &getOutputNames() const;
-
-  /**
-   * @brief Get the active ONNX Runtime execution provider name
-   * @return Active execution provider name
-   */
-  std::string getActiveProvider() const;
+  [[nodiscard]] auto getInputShape() const -> std::vector<int64_t>;
+  [[nodiscard]] auto getInputName() const -> std::string;
+  [[nodiscard]] auto getOutputNames() const -> const std::vector<std::string> &;
+  [[nodiscard]] auto getActiveProvider() const -> std::string;
 
 private:
-  /**
-   * @brief Determine the best available execution providers
-   * @param device Device preference ("gpu" or "cpu")
-   * @return List of provider names in priority order
-   */
-  std::vector<std::string> getBestProviders(const std::string &device);
+  [[nodiscard]] auto getBestProviders(std::string_view device) const
+      -> std::vector<std::string>;
 
-  /**
-   * @brief Read and cache model input/output metadata from the session.
-   * @throws std::runtime_error on ONNX metadata extraction failure.
-   */
   void cacheModelMetadata();
 
-  std::unique_ptr<Ort::Session> session_;
+  [[nodiscard]] auto createInputTensor(const float *data_f32,
+                                       size_t element_count,
+                                       const std::vector<int64_t> &shape,
+                                       std::vector<uint16_t> &fp16_buf) const
+      -> Ort::Value;
 
+  std::string my_name_ = "OnnxRuntimeSession";
+  std::unique_ptr<Ort::Session> session_;
   Ort::MemoryInfo memory_info_;
+
+  Provider try_provider_{Provider::AUTO};
+  std::string trt_cache_path_;
   std::string active_provider_;
 
   std::vector<int64_t> input_shape_;
   std::string input_name_;
   ONNXTensorElementDataType input_type_{ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT};
 
-  // output_names_ owns the string data; output_name_ptrs_ holds non-owning
-  // raw pointers into those strings for zero-alloc passing to Session::Run().
+  // output_names_ owns the strings; output_name_ptrs_ holds non-owning
+  // pointers into those strings for zero-alloc Session::Run().
   std::vector<std::string> output_names_;
   std::vector<const char *> output_name_ptrs_;
   size_t num_outputs_{0};
-
-  /**
-   * @brief Create an input Ort::Value with the correct element type.
-   *
-   * Dispatches to CreateTensor<float> or CreateTensor<uint16_t> (fp16)
-   * depending on what the model declared.
-   *
-   * @param data_f32  Source data always provided as float32.
-   *                  For fp16 models the data is converted internally.
-   * @param shape     Tensor shape.
-   * @param fp16_buf  Buffer that owns the converted fp16 data (when needed).
-   * @return Ort::Value ready for Session::Run().
-   */
-  Ort::Value createInputTensor(const float *data_f32, size_t element_count,
-                               const std::vector<int64_t> &shape,
-                               std::vector<uint16_t> &fp16_buf);
 };
 
 } // namespace rfdetr

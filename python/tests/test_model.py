@@ -107,11 +107,11 @@ def test_new_rfdetr_model_resolutions_and_queries(tmp_path, height, width, num_q
 
     dets, timings = model.predict(img, confidence_threshold=0.5)
     assert len(dets) == 2
-    assert dets[0].label == 2
-    assert dets[0].score > 0.95
-    np.testing.assert_allclose(dets[0].normalized_box, [0.3, 0.4, 0.4, 0.2], atol=1e-4)
-    np.testing.assert_allclose(dets[0].unnormalized_box, [60.0, 40.0, 80.0, 20.0], atol=1e-3)
-    assert dets[1].label == 4
+    assert dets[0].class_id == 2
+    assert dets[0].conf > 0.95
+    np.testing.assert_allclose(dets[0].normalized_box.to_list(), [0.3, 0.4, 0.4, 0.2], atol=1e-4)
+    np.testing.assert_allclose(dets[0].box.to_list(), [60, 40, 80, 20], atol=1)
+    assert dets[1].class_id == 4
     assert timings["total"] >= 0.0
 
 
@@ -135,7 +135,6 @@ def test_pure_fp16_segmentation_model(tmp_path):
     assert dets[0].mask.dtype == np.uint8
     assert np.any(dets[0].mask == 255)
 
-    # Save detections with masks into a non-existent nested directory
     out_img = tmp_path / "nested" / "seg_out.jpg"
     model.save_detections(img, dets, out_img)
     assert out_img.is_file()
@@ -149,21 +148,17 @@ def test_predict_and_save_accept_path_and_pil_formats(tmp_path):
     pil_rgba = Image.new("RGBA", (120, 80), color=(40, 80, 120, 255))
     pil_rgba.save(img_path)
 
-    # 1. File path (str)
     dets_str, _ = model.predict(str(img_path))
     assert len(dets_str) == 2
 
-    # 2. File path (Path)
     dets_path, _ = model.predict(img_path)
     assert len(dets_path) == 2
 
-    # 3. PIL RGBA & grayscale images
     dets_rgba, _ = model.predict(pil_rgba)
     dets_gray, _ = model.predict(pil_rgba.convert("L"))
     assert len(dets_rgba) == 2
     assert len(dets_gray) == 2
 
-    # 4. save_detections accepts file path string as documented in README
     out_path = tmp_path / "annotated" / "out.jpg"
     model.save_detections(str(img_path), dets_str, str(out_path))
     assert out_path.is_file()
@@ -182,16 +177,21 @@ def test_reordered_outputs_and_extra_non_mask_output(tmp_path):
 
     dets, _ = model.predict(img, confidence_threshold=0.5)
     assert len(dets) == 2
-    assert dets[0].label == 2
+    assert dets[0].class_id == 2
     assert dets[0].mask is None
 
 
-def test_invalid_device_and_zero_max_boxes(tmp_path):
+def test_invalid_device_provider_and_zero_max_boxes(tmp_path):
     model_path = _build_synthetic_rfdetr_onnx(tmp_path / "det.onnx")
     with pytest.raises(ValueError, match="Unsupported device"):
         RFDETRModel(str(model_path), device="tpu")
 
-    model = RFDETRModel(str(model_path), device="cpu")
+    with pytest.raises(ValueError, match="Unsupported provider"):
+        RFDETRModel(str(model_path), device="gpu", provider="rocm")
+
+    model = RFDETRModel(str(model_path), device="gpu", provider="cpu")
+    assert model.ort_session_.get_active_provider() == "CPUExecutionProvider"
+
     img = np.zeros((40, 40, 3), dtype=np.uint8)
     dets, _ = model.predict(img, max_number_boxes=0)
     assert dets == []

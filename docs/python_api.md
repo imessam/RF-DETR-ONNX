@@ -6,7 +6,7 @@ Auto-generated API documentation for all Python modules in the `python/modules/`
 
 ## `modules.model`
 
-The main high-level module for running RF-DETR inference. Returns shared `Detection` objects from `libs/DetectionData/python/modules/detection.py` (re-exported by `modules.model`).
+The main high-level module for running RF-DETR inference. Returns shared `Detection` objects from `cv_core.detection_data` (in `libs/ComputerVision-core`, re-exported by `modules.model`).
 
 ::: modules.model.RFDETRModel
     options:
@@ -20,9 +20,9 @@ The main high-level module for running RF-DETR inference. Returns shared `Detect
 
 ## `modules.onnx_runtime`
 
-Low-level ONNX Runtime session wrapper supporting `device` (`"gpu"` / `"cpu"`), `provider` (`"auto"` / `"tensorrt"` / `"cuda"` / `"cpu"`), and `trt_cache_path`.
+Re-exports the shared `OnnxRuntimeSession` from `cv_core.onnx_runtime` (`libs/ComputerVision-core`), supporting `device` (`"gpu"` / `"cpu"`), `provider` (`"auto"` / `"tensorrt"` / `"cuda"` / `"cpu"`), and `trt_cache_path`.
 
-::: modules.onnx_runtime.OnnxRuntimeSession
+::: cv_core.onnx_runtime.session.OnnxRuntimeSession
     options:
       show_root_heading: true
       members:
@@ -49,7 +49,7 @@ Low-level ONNX Runtime session wrapper supporting `device` (`"gpu"` / `"cpu"`), 
 
 ---
 
-## Data Structures (`libs/DetectionData`)
+## Data Structures (`libs/ComputerVision-core`)
 
 ### `Detection`
 

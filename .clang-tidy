@@ -10,8 +10,7 @@ Checks: '-*,
           performance*,
           -bugprone-easily-swappable-parameters,
           -cppcoreguidelines-non-private-member-variables-in-classes'
-HeaderFilterRegex: '.*'
-# WarningsAsErrors: '*'
+HeaderFilterRegex: '^(?!.*(onnxruntime|opencv|libs/ComputerVision-core|libs/Logger)).*$'
 CheckOptions:
   - key: modernize-use-auto.MinTypeLength
     value: 5

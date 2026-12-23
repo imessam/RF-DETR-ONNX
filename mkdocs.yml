@@ -40,7 +40,7 @@ plugins:
   - mkdocstrings:
       handlers:
         python:
-          paths: [python]
+          paths: [python, libs/ComputerVision-core/python]
           options:
             docstring_style: google
             show_source: true

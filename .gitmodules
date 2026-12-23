@@ -1,0 +1,4 @@
+[submodule "libs/ComputerVision-core"]
+	path = libs/ComputerVision-core
+	url = https://github.com/imessam/ComputerVision-core.git
+	branch = feat/initial-computervision-core

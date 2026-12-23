@@ -1,6 +1,6 @@
 #include "rfdetr_model.hpp"
 #include "detection_cv.hpp"
-#include "logger.hpp"
+#include "cv_core/logger.hpp"
 #include "utils.hpp"
 #include <algorithm>
 #include <array>
@@ -17,7 +17,7 @@ namespace rfdetr {
 namespace {
 
 auto toLowerCopy(std::string str) -> std::string {
-  std::transform(str.begin(), str.end(), str.begin(), [](unsigned char chr) {
+  std::ranges::transform(str, str.begin(), [](unsigned char chr) -> char {
     return static_cast<char>(std::tolower(chr));
   });
   return str;
@@ -263,10 +263,9 @@ void RFDETRModel::postProcess(const std::vector<cv::Mat> &outputs,
   }
 
   const int num_to_keep = std::min(max_number_boxes, num_detections);
-  std::partial_sort(
-      indices.begin(), indices.begin() + num_to_keep,
-      indices.begin() + num_detections,
-      [&](int lhs, int rhs) { return scores[lhs] > scores[rhs]; });
+  std::ranges::partial_sort(
+      indices, indices.begin() + num_to_keep,
+      [&](int lhs, int rhs) -> bool { return scores[lhs] > scores[rhs]; });
   indices.resize(num_to_keep);
 
   const auto orig_w_f = static_cast<float>(origin_width);

@@ -32,3 +32,11 @@
 - **chore:** prefer system `GTest` with `FetchContent` fallback under `-DENABLE_TESTS=ON`
 - **test:** add `Mask` round-trip, `Provider::CPU`, 200-query FP32, pure FP16 segmentation, and PyTorch equivalence tests
 - **docs:** update `README.md`, `docs/cpp_api.md`, `docs/python_api.md`, `docs/quickstart.md`, `docs/installation.md`, `docs/benchmarks.md`, and add `changes.md`
+
+### Shared Core Migration & CI
+
+- **refactor:** replace vendored `libs/DetectionData`, `cpp/src/onnx_runtime.cpp`, and `cpp/include/logger.hpp` with the `libs/ComputerVision-core` git submodule (`feat/initial-computervision-core`, wrapping `imessam/Logger` with header-only fallback)
+- **refactor:** re-export `cv_core.onnx_runtime` and `cv_core.detection_data` in Python (`python/modules/onnx_runtime.py`, `python/modules/model.py`, `pyproject.toml`)
+- **refactor:** adopt `Template_cpp_python` CMake layout with no global `include_directories()`, no global `CMAKE_CXX_STANDARD`, and only `ENABLE_TESTS` as a top-level option (removing `cpp/cmake/common.cmake`)
+- **chore:** add root `.clang-tidy` and update `.github/workflows/ci.yml` (`submodules: recursive`, C++ Release build, `ctest`, `clang-tidy --warnings-as-errors='*'`, `pytest`, and `mkdocs build --strict`) plus `.github/workflows/deploy-docs.yml` (`submodules: recursive`)
+

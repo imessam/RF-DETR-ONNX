@@ -19,10 +19,10 @@ auto sharedOrtEnv() -> Ort::Env & {
   return env;
 }
 
-auto toLowerAscii(std::string_view sv) -> std::string {
-  std::string out(sv);
-  std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) {
-    return static_cast<char>(std::tolower(c));
+auto toLowerAscii(std::string_view text) -> std::string {
+  std::string out(text);
+  std::transform(out.begin(), out.end(), out.begin(), [](unsigned char chr) {
+    return static_cast<char>(std::tolower(chr));
   });
   return out;
 }
@@ -30,17 +30,17 @@ auto toLowerAscii(std::string_view sv) -> std::string {
 } // namespace
 
 auto providerFromString(std::string_view provider) -> Provider {
-  const std::string p = toLowerAscii(provider);
-  if (p == "auto" || p.empty()) {
+  const std::string lower = toLowerAscii(provider);
+  if (lower == "auto" || lower.empty()) {
     return Provider::AUTO;
   }
-  if (p == "tensorrt" || p == "trt") {
+  if (lower == "tensorrt" || lower == "trt") {
     return Provider::TensorRT;
   }
-  if (p == "cuda") {
+  if (lower == "cuda") {
     return Provider::CUDA;
   }
-  if (p == "cpu") {
+  if (lower == "cpu") {
     return Provider::CPU;
   }
   throw std::invalid_argument("Unsupported provider '" + std::string(provider) +
@@ -97,16 +97,16 @@ auto tensor_type_to_string(ONNXTensorElementDataType type) -> const char * {
 }
 
 auto shape_to_string(const std::vector<int64_t> &shape) -> std::string {
-  std::ostringstream ss;
-  ss << "[";
+  std::ostringstream stream;
+  stream << "[";
   for (size_t i = 0; i < shape.size(); ++i) {
     if (i > 0) {
-      ss << ", ";
+      stream << ", ";
     }
-    ss << shape[i];
+    stream << shape[i];
   }
-  ss << "]";
-  return ss.str();
+  stream << "]";
+  return stream.str();
 }
 
 OnnxRuntimeSession::OnnxRuntimeSession(std::string_view model_path,
@@ -125,12 +125,12 @@ OnnxRuntimeSession::OnnxRuntimeSession(std::string_view model_path,
 
   const auto providers = getBestProviders(device);
   {
-    std::ostringstream ss;
-    ss << "Available providers discovered: ";
+    std::ostringstream stream;
+    stream << "Available providers discovered: ";
     for (size_t i = 0; i < providers.size(); ++i) {
-      ss << (i != 0U ? ", " : "") << providers[i];
+      stream << (i != 0U ? ", " : "") << providers[i];
     }
-    logger::info(my_name_) << ss.str();
+    logger::info(my_name_) << stream.str();
   }
 
   const std::string model_path_str(model_path);
@@ -331,16 +331,15 @@ void OnnxRuntimeSession::run(const cv::Mat &input_data,
     }
 
     if (elem_type == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT) {
-      float *tensor_data = output_tensors[i].GetTensorMutableData<float>();
+      auto *tensor_data = output_tensors[i].GetTensorMutableData<float>();
       outputs.push_back(cv::Mat(cv_shape, CV_32F, tensor_data).clone());
     } else if (elem_type == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16) {
-      const auto *fp16_data = output_tensors[i].GetTensorData<uint16_t>();
+      auto *fp16_data = output_tensors[i].GetTensorMutableData<uint16_t>();
       cv::Mat out_f32(cv_shape, CV_32F);
       if (elem_count > 0) {
         // OpenCV's cv::convertFp16 expects CV_16S storage for IEEE-754 fp16
         // bit patterns and outputs CV_32F.
-        cv::Mat fp16_view(1, static_cast<int>(elem_count), CV_16S,
-                          const_cast<uint16_t *>(fp16_data));
+        cv::Mat fp16_view(1, static_cast<int>(elem_count), CV_16S, fp16_data);
         cv::Mat f32_flat;
         cv::convertFp16(fp16_view, f32_flat);
         std::memcpy(out_f32.data, f32_flat.data, elem_count * sizeof(float));
@@ -356,19 +355,19 @@ void OnnxRuntimeSession::run(const cv::Mat &input_data,
   }
 }
 
-auto OnnxRuntimeSession::createInputTensor(const float *data_f32,
+auto OnnxRuntimeSession::createInputTensor(float *data_f32,
                                            size_t element_count,
                                            const std::vector<int64_t> &shape,
                                            std::vector<uint16_t> &fp16_buf)
     const -> Ort::Value {
 
   if (input_type_ == ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16) {
-    cv::Mat src(1, static_cast<int>(element_count), CV_32F,
-                const_cast<float *>(data_f32));
+    cv::Mat src(1, static_cast<int>(element_count), CV_32F, data_f32);
     fp16_buf.resize(element_count);
     cv::Mat dst(1, static_cast<int>(element_count), CV_16S, fp16_buf.data());
     cv::convertFp16(src, dst);
-    if (dst.data != reinterpret_cast<uchar *>(fp16_buf.data())) {
+    if (static_cast<const void *>(dst.data) !=
+        static_cast<const void *>(fp16_buf.data())) {
       std::memcpy(fp16_buf.data(), dst.data, element_count * sizeof(uint16_t));
     }
 
@@ -378,9 +377,8 @@ auto OnnxRuntimeSession::createInputTensor(const float *data_f32,
         ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT16);
   }
 
-  return Ort::Value::CreateTensor<float>(
-      memory_info_, const_cast<float *>(data_f32), element_count, shape.data(),
-      shape.size());
+  return Ort::Value::CreateTensor<float>(memory_info_, data_f32, element_count,
+                                         shape.data(), shape.size());
 }
 
 auto OnnxRuntimeSession::getInputShape() const -> std::vector<int64_t> {

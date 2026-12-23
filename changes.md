@@ -28,6 +28,7 @@
 ### Build System & Tests
 
 - **chore:** add `ONNXRUNTIME_POSSIBLE_PATHS` auto-discovery and make `clang-tidy` opt-in (`-DENABLE_CLANG_TIDY=OFF` by default, never runs `--fix`)
+- **refactor:** resolve all `clang-tidy` warnings using `private: static constexpr` member constants, `std::span`, `std::array`, and private member helpers (zero warnings with `-DENABLE_CLANG_TIDY=ON`)
 - **chore:** prefer system `GTest` with `FetchContent` fallback under `-DENABLE_TESTS=ON`
 - **test:** add `Mask` round-trip, `Provider::CPU`, 200-query FP32, pure FP16 segmentation, and PyTorch equivalence tests
 - **docs:** update `README.md`, `docs/cpp_api.md`, `docs/python_api.md`, `docs/quickstart.md`, `docs/installation.md`, `docs/benchmarks.md`, and add `changes.md`

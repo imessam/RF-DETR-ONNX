@@ -84,8 +84,7 @@ private:
 
   void cacheModelMetadata();
 
-  [[nodiscard]] auto createInputTensor(const float *data_f32,
-                                       size_t element_count,
+  [[nodiscard]] auto createInputTensor(float *data_f32, size_t element_count,
                                        const std::vector<int64_t> &shape,
                                        std::vector<uint16_t> &fp16_buf) const
       -> Ort::Value;

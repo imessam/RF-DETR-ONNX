@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <span>
 #include <stdexcept>
+#include <utility>
 
 namespace rfdetr {
 
@@ -122,11 +123,12 @@ void RFDETRModel::preprocess(const cv::Mat &image, cv::Mat &output) const {
     for (int col = 0; col < input_width_; ++col) {
       const size_t dst_idx = row_offset + static_cast<size_t>(col);
       const size_t src_idx = RGB_CHANNELS * static_cast<size_t>(col);
-      r_dst[dst_idx] = static_cast<float>(src_row[src_idx]) * r_scale + r_bias;
+      r_dst[dst_idx] =
+          (static_cast<float>(src_row[src_idx]) * r_scale) + r_bias;
       g_dst[dst_idx] =
-          static_cast<float>(src_row[src_idx + 1U]) * g_scale + g_bias;
+          (static_cast<float>(src_row[src_idx + 1U]) * g_scale) + g_bias;
       b_dst[dst_idx] =
-          static_cast<float>(src_row[src_idx + 2U]) * b_scale + b_bias;
+          (static_cast<float>(src_row[src_idx + 2U]) * b_scale) + b_bias;
     }
   }
 }
@@ -156,9 +158,7 @@ auto RFDETRModel::resolveOutputs(const std::vector<cv::Mat> &outputs) const
     }
   }
 
-  if (boxes_idx < 0) {
-    boxes_idx = 0;
-  }
+  boxes_idx = std::max(boxes_idx, 0);
   if (logits_idx < 0) {
     logits_idx = (boxes_idx != 1) ? 1 : 0;
   }
@@ -231,7 +231,7 @@ void RFDETRModel::postProcess(const std::vector<cv::Mat> &outputs,
   const int num_detections = std::min(boxes.rows, logits.rows);
   const int num_classes = logits.cols;
   if (num_detections <= 0 || num_classes <= 0 ||
-      boxes.cols < static_cast<int>(BOX_COORDS)) {
+      std::cmp_less(boxes.cols, BOX_COORDS)) {
     return;
   }
 

@@ -5,6 +5,7 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <utility>
 
 namespace rfdetr {
 
@@ -81,8 +82,7 @@ public:
   }
 
   static void convertCxcywhToXyxyn(const cv::Mat &boxes, cv::Mat &output) {
-    CV_Assert(boxes.type() == CV_32F &&
-              boxes.cols == static_cast<int>(BOX_COORDS));
+    CV_Assert(boxes.type() == CV_32F && std::cmp_equal(boxes.cols, BOX_COORDS));
     output.create(boxes.size(), boxes.type());
 
     const int num_boxes = boxes.rows;
@@ -103,8 +103,7 @@ public:
   }
 
   static void convertCxcywhToXywh(const cv::Mat &boxes, cv::Mat &output) {
-    CV_Assert(boxes.type() == CV_32F &&
-              boxes.cols == static_cast<int>(BOX_COORDS));
+    CV_Assert(boxes.type() == CV_32F && std::cmp_equal(boxes.cols, BOX_COORDS));
     output.create(boxes.size(), boxes.type());
 
     const int num_boxes = boxes.rows;

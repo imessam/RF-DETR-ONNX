@@ -83,3 +83,4 @@ nav:
   - Tools:
       - Export: tools.md
   - Benchmarks: benchmarks.md
+  - Changelog: changes.md

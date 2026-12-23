@@ -82,6 +82,8 @@ The C++ implementation requires:
 | CMake | ≥ 3.15 | Build system |
 | OpenCV | ≥ 4.x | Image processing |
 | ONNX Runtime C++ | ≥ 1.17 | Inference engine (≥ 1.23.2 for compact CPU PE models) |
+| `imessam/Logger` | Optional | Auto-used when installed or `-DFETCH_EXTERNAL_LOGGER=ON` (built-in header-only fallback otherwise) |
+| GoogleTest | Optional | Only required with `-DENABLE_TESTS=ON` (uses system GTest or `FetchContent`) |
 
 ### Build
 

@@ -43,28 +43,36 @@ model.save_detections("assets/drone.jpg", detections, "output/result.jpg")
 
 ```
 rf-detr-onnx/
-├── python/             # Python implementation
-│   ├── inference.py    # CLI inference demo
-│   └── modules/        # Core library (model, session, utils)
-├── cpp/                # High-performance C++ implementation
-│   ├── include/        # Header files
-│   ├── src/            # Source code
-│   └── CMakeLists.txt  # Build configuration
+├── python/             # Python implementation (inference.py, demo.py, modules/)
+├── cpp/                # High-performance C++20 library, examples, demo, tests
+├── libs/DetectionData/ # Shared OpenCV-free detection structs (+ detection_cv.hpp)
+├── demos/              # End-to-end C++ & Python demo runner
 ├── benchmarks/         # Automated performance benchmarking suite
 ├── tools/              # Model export and conversion scripts
-├── tests/              # Validation and quality assurance
-└── assets/             # Demo images
+├── tests/              # Validation and PyTorch equivalence pipeline
+├── docs/               # MkDocs documentation source
+├── assets/             # Demo images
+└── changes.md          # Release notes / changelog
 ```
 
 ### Components
 
 | Component | Description |
 |-----------|-------------|
-| [python/](python/) | Modular Python library for fast prototyping and high-level use |
-| [cpp/](cpp/) | High-performance C++ library for production deployment |
-| [benchmarks/](benchmarks/) | Automated benchmarking suite (Python & C++, CPU & GPU) |
-| [tools/](tools/) | Export scripts for converting RF-DETR checkpoints to ONNX |
+| [python/](python/) | Modular Python library, CLI (`inference.py`), and `demo.py` |
+| [cpp/](cpp/) | High-performance C++20 library (`rfdetr_onnx`), `rfdetr_demo`, `Provider` & TRT caching |
+| [libs/DetectionData/](libs/DetectionData/) | Shared C++/Python `Detection`, `BoundingBox`, `NormalizedBoundingBox`, and `Mask` |
+| [demos/](demos/) | `run_demo.sh` launcher running both C++ and Python demos |
+| [benchmarks/](benchmarks/) | Automated benchmarking suite (Python & C++, `-d cpu|gpu|all`) |
+| [tools/](tools/) | Export scripts for all 18 RF-DETR sizes and FP16 conversion |
 | [tests/](tests/) | Accuracy validation pipeline against PyTorch reference |
+| [changes.md](changes.md) | Changelog of unified `dev` enhancements and PR #11 fixes |
+
+### Quick Demo
+
+```bash
+bash demos/run_demo.sh -d cpu -o /path/to/onnxruntime
+```
 
 ---
 
@@ -204,9 +212,12 @@ make -j$(nproc)
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `ENABLE_EXAMPLES` | `ON` | Build example executables |
-| `ENABLE_BENCHMARKS` | `ON` | Build benchmark executables |
-| `ENABLE_TESTS` | `OFF` | Build test executables |
+| `ENABLE_EXAMPLES` | `ON` | Build `rfdetr_image_inference`, `rfdetr_video_inference`, and `rfdetr_demo` |
+| `ENABLE_BENCHMARKS` | `ON` | Build `rfdetr_benchmark` |
+| `ENABLE_TESTS` | `OFF` | Build `test_utils`, `test_model`, and `generate_onnx` |
+| `USE_EXTERNAL_LOGGER` | `ON` | Use installed `imessam/Logger` if found (built-in header-only fallback otherwise) |
+| `FETCH_EXTERNAL_LOGGER` | `OFF` | Fetch `imessam/Logger` via `FetchContent` if not installed |
+| `ENABLE_CLANG_TIDY` | `OFF` | Enable opt-in `clang-tidy` checks (never runs `--fix`) |
 
 ```bash
 cmake .. \

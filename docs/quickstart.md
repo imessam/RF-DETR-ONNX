@@ -116,7 +116,13 @@ print(f"Total:       {timings['total']:.2f} ms")
 
 ---
 
-## 4. C++ Quick Start
+## 4. Demos & C++ Quick Start
+
+Run both C++ (`rfdetr_demo`) and Python (`python/demo.py`) demos together:
+
+```bash
+bash demos/run_demo.sh -d cpu -o /path/to/onnxruntime
+```
 
 After building (see [Installation](installation.md)):
 

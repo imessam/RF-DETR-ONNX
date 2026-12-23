@@ -11,3 +11,7 @@ target_include_directories(rfdetr_image_inference PRIVATE ${CMAKE_CURRENT_LIST_D
 add_executable(rfdetr_video_inference video_inference.cpp)
 target_link_libraries(rfdetr_video_inference PRIVATE rfdetr_onnx)
 target_include_directories(rfdetr_video_inference PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../include)
+
+add_executable(rfdetr_demo demo.cpp)
+target_link_libraries(rfdetr_demo PRIVATE rfdetr_onnx)
+target_include_directories(rfdetr_demo PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../include)

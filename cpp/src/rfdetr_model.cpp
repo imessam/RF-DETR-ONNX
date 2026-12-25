@@ -306,7 +306,7 @@ void RFDETRModel::postProcess(const std::vector<cv::Mat> &outputs,
 void RFDETRModel::predict(const cv::Mat &image,
                           std::vector<detectiondata::Detection> &detections,
                           Timings &timings, float confidence_threshold,
-                          int max_number_boxes) {
+                          int max_number_boxes) const {
   auto start_total = std::chrono::high_resolution_clock::now();
 
   if (image.empty()) {

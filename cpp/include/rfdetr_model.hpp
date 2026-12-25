@@ -64,7 +64,7 @@ public:
                std::vector<detectiondata::Detection> &detections,
                Timings &timings,
                float confidence_threshold = DEFAULT_CONFIDENCE_THRESHOLD,
-               int max_number_boxes = DEFAULT_MAX_NUMBER_BOXES);
+               int max_number_boxes = DEFAULT_MAX_NUMBER_BOXES) const;
 
   /**
    * @brief Draw bounding boxes, masks, and labels on an image and save it.

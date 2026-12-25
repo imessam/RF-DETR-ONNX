@@ -10,14 +10,14 @@ from PIL import Image
 from .onnx_runtime import OnnxRuntimeSession
 from .utils import box_cxcywh_to_xywh, open_image, sigmoid
 
-# Import shared ComputerVision-core detection data structures
-_CV_CORE_PY_DIR = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "libs", "ComputerVision-core", "python")
+# Import shared DetectionData structures
+_DET_DATA_PY_DIR = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "libs", "DetectionData", "python")
 )
-if _CV_CORE_PY_DIR not in sys.path:
-    sys.path.insert(0, _CV_CORE_PY_DIR)
+if os.path.isdir(_DET_DATA_PY_DIR) and _DET_DATA_PY_DIR not in sys.path:
+    sys.path.insert(0, _DET_DATA_PY_DIR)
 
-from cv_core.detection_data import (  # noqa: E402
+from detection_data import (  # noqa: E402
     BoundingBox,
     Detection,
     Detections,
@@ -199,7 +199,7 @@ class RFDETRModel:
         max_number_boxes: int = DEFAULT_MAX_NUMBER_BOXES,
     ) -> list[Detection]:
         """
-        Post-process model outputs into ComputerVision-core Detection objects.
+        Post-process model outputs into DetectionData Detection objects.
         """
         if max_number_boxes <= 0:
             return []

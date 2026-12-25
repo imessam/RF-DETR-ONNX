@@ -33,4 +33,4 @@ docs = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = [".", "libs/ComputerVision-core/python"]
+pythonpath = [".", "libs/OnnxRuntime/python", "libs/DetectionData/python"]

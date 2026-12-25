@@ -27,12 +27,11 @@ if(NOT TARGET rfdetr_onnx)
   if(RFDETR_IS_STANDALONE)
     set(_rfdetr_install_targets
       rfdetr_onnx
-      cv_core_detection_data
-      cv_core_logger
-      cv_core_onnx_runtime
+      detection_data
+      onnx_runtime_wrapper
     )
-    if(TARGET cv_core_external_logger)
-      list(APPEND _rfdetr_install_targets cv_core_external_logger)
+    if(TARGET external_logger)
+      list(APPEND _rfdetr_install_targets external_logger)
     endif()
     install(TARGETS ${_rfdetr_install_targets}
       EXPORT rfdetr_onnxTargets

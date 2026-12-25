@@ -1,14 +1,14 @@
 #pragma once
 
-#include "cv_core/onnx_runtime.hpp"
+#include "onnx_runtime/onnx_runtime.hpp"
 
 namespace rfdetr {
 
-using cv_core::OnnxRuntimeSession;
-using cv_core::Provider;
-using cv_core::providerFromString;
-using cv_core::providerToString;
-using cv_core::shape_to_string;
-using cv_core::tensor_type_to_string;
+using onnx_rt::OnnxRuntimeSession;
+using onnx_rt::Provider;
+using onnx_rt::providerFromString;
+using onnx_rt::providerToString;
+using onnx_rt::shape_to_string;
+using onnx_rt::tensor_type_to_string;
 
 } // namespace rfdetr

@@ -1,6 +1,6 @@
 #include "rfdetr_model.hpp"
 #include "detection_cv.hpp"
-#include "cv_core/logger.hpp"
+#include <logger.h>
 #include "utils.hpp"
 #include <algorithm>
 #include <array>

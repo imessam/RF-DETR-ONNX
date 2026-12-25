@@ -4,11 +4,10 @@
 
 namespace rfdetr {
 
+using onnx_rt::OnnxError;
 using onnx_rt::OnnxRuntimeSession;
+using onnx_rt::OnnxUtils;
 using onnx_rt::Provider;
-using onnx_rt::providerFromString;
-using onnx_rt::providerToString;
-using onnx_rt::shape_to_string;
-using onnx_rt::tensor_type_to_string;
+using onnx_rt::TrtProfileConfig;
 
 } // namespace rfdetr

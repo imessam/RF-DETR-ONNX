@@ -53,9 +53,9 @@ struct Detection {
 enum class Provider : std::uint8_t { AUTO, TensorRT, CUDA, CPU };
 ```
 
-Helper functions: `providerFromString(std::string_view)` and `providerToString(Provider)`.
+Helper methods: `OnnxUtils::providerFromString(std::string_view)` (returns `std::expected<Provider, OnnxError>`) and `OnnxUtils::providerToString(Provider)`.
 
-### `Timings`
+### `Timings` & `PredictionResult`
 
 ```cpp
 struct Timings {
@@ -64,6 +64,11 @@ struct Timings {
   float postprocess = 0.0F;
   float total = 0.0F;
 };
+
+struct PredictionResult {
+  std::vector<detectiondata::Detection> detections;
+  Timings timings;
+};
 ```
 
 ### Class: `RFDETRModel`
@@ -71,21 +76,26 @@ struct Timings {
 **Header:** `cpp/include/rfdetr_model.hpp`
 
 ```cpp
-explicit RFDETRModel(std::string_view model_path,
-                     std::string_view device = "gpu",
-                     Provider provider = Provider::AUTO,
-                     std::string_view trt_cache_path = "");
+[[nodiscard]] static auto create(std::string_view model_path,
+                                 std::string_view device = "gpu",
+                                 Provider provider = Provider::AUTO,
+                                 std::string_view trt_cache_path = "")
+    -> std::expected<std::unique_ptr<RFDETRModel>, RfdetrError>;
 
-void predict(const cv::Mat &image,
-             std::vector<detectiondata::Detection> &detections,
-             Timings &timings,
-             float confidence_threshold = DEFAULT_CONFIDENCE_THRESHOLD, // 0.5F
-             int max_number_boxes = DEFAULT_MAX_NUMBER_BOXES);          // 300
+[[nodiscard]] auto warmup() -> std::expected<void, RfdetrError>;
 
-static void saveDetections(const cv::Mat &image,
-                           const std::vector<detectiondata::Detection> &detections,
-                           const std::string &save_path,
-                           const std::vector<std::string> &class_names = {});
+[[nodiscard]] auto predict(
+    const cv::Mat &image,
+    float confidence_threshold = DEFAULT_CONFIDENCE_THRESHOLD, // 0.5F
+    int max_number_boxes = DEFAULT_MAX_NUMBER_BOXES) const     // 300
+    -> std::expected<PredictionResult, RfdetrError>;
+
+[[nodiscard]] static auto saveDetections(
+    const cv::Mat &image,
+    const std::vector<detectiondata::Detection> &detections,
+    std::string_view save_path,
+    const std::vector<std::string> &class_names = {})
+    -> std::expected<void, RfdetrError>;
 ```
 
 ### Class: `OnnxRuntimeSession`

@@ -51,7 +51,7 @@ See [Getting Started → Quick Start](quickstart.md) for more usage examples.
 ```
 rf-detr-onnx/
 ├── python/             # Python library, CLI, and demo.py
-├── cpp/                # C++20 library, examples, rfdetr_demo, tests
+├── cpp/                # C++23 library, examples, rfdetr_demo, tests
 ├── libs/DetectionData/ # Shared OpenCV-free detection structs + Mask bridge
 ├── demos/              # End-to-end C++ & Python demo runner
 ├── benchmarks/         # Automated benchmarking suite (-d cpu|gpu|all)

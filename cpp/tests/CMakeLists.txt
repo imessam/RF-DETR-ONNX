@@ -14,15 +14,15 @@ else()
 endif()
 
 add_executable(generate_onnx ${CMAKE_CURRENT_LIST_DIR}/generate_onnx.cpp)
-target_compile_features(generate_onnx PUBLIC cxx_std_20)
+target_compile_features(generate_onnx PUBLIC cxx_std_23)
 target_link_libraries(generate_onnx PRIVATE rfdetr_onnx)
 
 add_executable(test_utils ${CMAKE_CURRENT_LIST_DIR}/test_utils.cpp)
-target_compile_features(test_utils PUBLIC cxx_std_20)
+target_compile_features(test_utils PUBLIC cxx_std_23)
 target_link_libraries(test_utils PRIVATE rfdetr_onnx GTest::gtest GTest::gtest_main)
 
 add_executable(test_model ${CMAKE_CURRENT_LIST_DIR}/test_model.cpp)
-target_compile_features(test_model PUBLIC cxx_std_20)
+target_compile_features(test_model PUBLIC cxx_std_23)
 target_link_libraries(test_model PRIVATE rfdetr_onnx GTest::gtest GTest::gtest_main)
 
 include(GoogleTest)

@@ -44,7 +44,7 @@ model.save_detections("assets/drone.jpg", detections, "output/result.jpg")
 ```
 rf-detr-onnx/
 ├── python/             # Python implementation (inference.py, demo.py, modules/)
-├── cpp/                # High-performance C++20 library, examples, demo, tests
+├── cpp/                # High-performance C++23 library, examples, demo, tests
 ├── libs/DetectionData/ # Shared OpenCV-free detection structs (+ detection_cv.hpp)
 ├── demos/              # End-to-end C++ & Python demo runner
 ├── benchmarks/         # Automated performance benchmarking suite
@@ -60,7 +60,7 @@ rf-detr-onnx/
 | Component | Description |
 |-----------|-------------|
 | [python/](python/) | Modular Python library, CLI (`inference.py`), and `demo.py` |
-| [cpp/](cpp/) | High-performance C++20 library (`rfdetr_onnx`), `rfdetr_demo`, `Provider` & TRT caching |
+| [cpp/](cpp/) | High-performance C++23 library (`rfdetr_onnx`), `rfdetr_demo`, `Provider` & TRT caching |
 | [libs/DetectionData/](libs/DetectionData/) | Shared C++/Python `Detection`, `BoundingBox`, `NormalizedBoundingBox`, and `Mask` |
 | [demos/](demos/) | `run_demo.sh` launcher running both C++ and Python demos |
 | [benchmarks/](benchmarks/) | Automated benchmarking suite (Python & C++, `-d cpu|gpu|all`) |

@@ -2,7 +2,9 @@
 
 #include "detection.h"
 #include "onnx_runtime.hpp"
+#include "utils.hpp"
 #include <array>
+#include <expected>
 #include <memory>
 #include <opencv2/opencv.hpp>
 #include <string>
@@ -10,10 +12,6 @@
 #include <vector>
 
 namespace rfdetr {
-
-// Constants (300 preserves PyTorch parity across Nano..2XL and handles 200-query Femto/Pico)
-constexpr float DEFAULT_CONFIDENCE_THRESHOLD = 0.5F;
-constexpr int DEFAULT_MAX_NUMBER_BOXES = 300;
 
 /**
  * @brief Structure to hold per-stage latency measurements in milliseconds.
@@ -26,81 +24,80 @@ struct Timings {
 };
 
 /**
+ * @brief Value returned by RFDETRModel::predict().
+ */
+struct PredictionResult {
+  std::vector<detectiondata::Detection> detections;
+  Timings timings;
+};
+
+/**
  * @brief High-level class for RF-DETR model inference.
  *
- * Handles preprocessing, ONNX Runtime execution, postprocessing (including
- * optional instance segmentation masks), and visualization.
+ * Uses C++23 std::expected with RfdetrError for all fallible operations, zero
+ * exceptions in the public API, and zero mutable output parameters.
  */
 class RFDETRModel {
-public:
-  /**
-   * @brief Initialize the RF-DETR model.
-   * @param model_path     Path to the ONNX model file.
-   * @param device         Device preference ("gpu" or "cpu").
-   * @param provider       Preferred execution provider filter.
-   * @param trt_cache_path Optional TensorRT engine cache directory.
-   */
-  explicit RFDETRModel(std::string_view model_path,
-                       std::string_view device = "gpu",
-                       Provider provider = Provider::AUTO,
-                       std::string_view trt_cache_path = "");
-
-  /**
-   * @brief Perform a warmup run to initialize GPU/TensorRT resources.
-   */
-  void warmup();
-
-  /**
-   * @brief Run model inference and return detections.
-   * @param image                Input image in BGR format (H, W, C).
-   * @param detections           Output detection results (detectiondata::Detection).
-   * @param timings              Output timing information (ms).
-   * @param confidence_threshold Confidence threshold for filtering.
-   * @param max_number_boxes     Maximum number of boxes to return.
-   *
-   * @note Thread-safety: safe for concurrent calls on the same instance.
-   */
-  void predict(const cv::Mat &image,
-               std::vector<detectiondata::Detection> &detections,
-               Timings &timings,
-               float confidence_threshold = DEFAULT_CONFIDENCE_THRESHOLD,
-               int max_number_boxes = DEFAULT_MAX_NUMBER_BOXES) const;
-
-  /**
-   * @brief Draw bounding boxes, masks, and labels on an image and save it.
-   * @param image       Original image in BGR format.
-   * @param detections  Detection results to visualize.
-   * @param save_path   Path to save the output image (parent dirs auto-created).
-   * @param class_names Optional class name lookup indexed by class_id.
-   */
-  static void
-  saveDetections(const cv::Mat &image,
-                 const std::vector<detectiondata::Detection> &detections,
-                 const std::string &save_path,
-                 const std::vector<std::string> &class_names = {});
-
-  [[nodiscard]] auto getActiveProvider() const -> std::string;
-
 private:
+  struct PrivateTag {};
+
   struct ResolvedOutputs {
     cv::Mat boxes;
     cv::Mat logits;
     cv::Mat masks;
   };
 
-  void preprocess(const cv::Mat &image, cv::Mat &output) const;
+public:
+  static constexpr float DEFAULT_CONFIDENCE_THRESHOLD = 0.5F;
+  static constexpr int DEFAULT_MAX_NUMBER_BOXES = 300;
 
-  void postProcess(const std::vector<cv::Mat> &outputs, int origin_height,
-                   int origin_width,
-                   std::vector<detectiondata::Detection> &detections,
-                   float confidence_threshold, int max_number_boxes) const;
+  explicit RFDETRModel(PrivateTag /*tag*/);
+
+  [[nodiscard]] static auto create(std::string_view model_path,
+                                   std::string_view device = "gpu",
+                                   Provider provider = Provider::AUTO,
+                                   std::string_view trt_cache_path = "")
+      -> std::expected<std::unique_ptr<RFDETRModel>, RfdetrError>;
+
+  [[nodiscard]] auto warmup() -> std::expected<void, RfdetrError>;
+
+  [[nodiscard]] auto predict(
+      const cv::Mat &image,
+      float confidence_threshold = DEFAULT_CONFIDENCE_THRESHOLD,
+      int max_number_boxes = DEFAULT_MAX_NUMBER_BOXES) const
+      -> std::expected<PredictionResult, RfdetrError>;
+
+  [[nodiscard]] static auto saveDetections(
+      const cv::Mat &image,
+      const std::vector<detectiondata::Detection> &detections,
+      std::string_view save_path,
+      const std::vector<std::string> &class_names = {})
+      -> std::expected<void, RfdetrError>;
+
+  [[nodiscard]] auto getActiveProvider() const -> std::string;
+
+private:
+  [[nodiscard]] auto init(std::string_view model_path, std::string_view device,
+                          Provider provider, std::string_view trt_cache_path)
+      -> std::expected<void, RfdetrError>;
+
+  [[nodiscard]] auto preprocess(const cv::Mat &image) const
+      -> std::expected<cv::Mat, RfdetrError>;
+
+  [[nodiscard]] auto postProcess(const std::vector<cv::Mat> &outputs,
+                                 int origin_height, int origin_width,
+                                 float confidence_threshold,
+                                 int max_number_boxes) const
+      -> std::expected<std::vector<detectiondata::Detection>, RfdetrError>;
 
   [[nodiscard]] auto resolveOutputs(const std::vector<cv::Mat> &outputs) const
-      -> ResolvedOutputs;
+      -> std::expected<ResolvedOutputs, RfdetrError>;
 
   [[nodiscard]] static auto extractMask(const cv::Mat &masks, int det_idx,
                                         int origin_width, int origin_height)
       -> detectiondata::Mask;
+
+  [[nodiscard]] static auto toLowerAscii(std::string_view input) -> std::string;
 
   std::string my_name_ = "RFDETRModel";
   std::unique_ptr<OnnxRuntimeSession> ort_session_;

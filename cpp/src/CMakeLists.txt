@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.15...3.31)
 
 get_filename_component(RFDETR_PROJECT_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
 include(${RFDETR_PROJECT_ROOT}/libs/CMakeLists.txt)
+include(${RFDETR_PROJECT_ROOT}/cpp/cmake/common.cmake)
 
 set(RFDETRLib_SOURCES
   ${CMAKE_CURRENT_LIST_DIR}/utils.cpp
@@ -11,7 +12,7 @@ set(RFDETRLib_SOURCES
 if(NOT TARGET rfdetr_onnx)
   add_library(rfdetr_onnx STATIC ${RFDETRLib_SOURCES})
 
-  target_compile_features(rfdetr_onnx PUBLIC cxx_std_20)
+  target_compile_features(rfdetr_onnx PUBLIC cxx_std_23)
 
   target_compile_definitions(rfdetr_onnx PUBLIC
     "SOURCE_ROOT_RFDETR=${RFDETR_PROJECT_ROOT}/"

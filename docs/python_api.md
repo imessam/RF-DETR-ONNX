@@ -6,11 +6,7 @@ Auto-generated API documentation for all Python modules in the `python/modules/`
 
 ## `modules.model`
 
-The main high-level module for running RF-DETR inference.
-
-::: modules.model.Detection
-    options:
-      show_root_heading: true
+The main high-level module for running RF-DETR inference. Returns shared `Detection` objects from ``detection_data`` (in `libs/OnnxRuntime, libs/DetectionData`, re-exported by `modules.model`).
 
 ::: modules.model.RFDETRModel
     options:
@@ -24,9 +20,9 @@ The main high-level module for running RF-DETR inference.
 
 ## `modules.onnx_runtime`
 
-Low-level ONNX Runtime session wrapper.
+Re-exports the shared `OnnxRuntimeSession` from ``onnx_runtime_wrapper`` (`libs/OnnxRuntime, libs/DetectionData`), supporting `device` (`"gpu"` / `"cpu"`), `provider` (`"auto"` / `"tensorrt"` / `"cuda"` / `"cpu"`), and `trt_cache_path`.
 
-::: modules.onnx_runtime.OnnxRuntimeSession
+::: onnx_runtime_wrapper.session.OnnxRuntimeSession
     options:
       show_root_heading: true
       members:
@@ -34,13 +30,13 @@ Low-level ONNX Runtime session wrapper.
         - run
         - get_input_shape
         - get_input_name
+        - get_output_names
+        - get_active_provider
         - get_inputs
 
 ---
 
 ## `modules.utils`
-
-Utility functions for image loading and coordinate conversions.
 
 ::: modules.utils
     options:
@@ -53,30 +49,28 @@ Utility functions for image loading and coordinate conversions.
 
 ---
 
-## Data Structures
+## Data Structures (`libs/OnnxRuntime, libs/DetectionData`)
 
 ### `Detection`
 
-A dataclass representing a single detection result:
-
 | Field | Type | Description |
 |-------|------|-------------|
-| `score` | `float` | Confidence score in `[0, 1]` |
-| `label` | `int` | Predicted class index |
-| `normalized_box` | `np.ndarray` | Bounding box `[x, y, w, h]` normalized to `[0, 1]` |
-| `unnormalized_box` | `np.ndarray` | Bounding box `[x, y, w, h]` in pixels |
-| `mask` | `np.ndarray \| None` | Binary segmentation mask (H, W), or `None` for detection-only models |
+| `box` | `BoundingBox \| None` | Pixel bounding box (`.x`, `.y`, `.width`, `.height`, `.to_list()`) |
+| `normalized_box` | `NormalizedBoundingBox \| None` | Normalized `[0, 1]` bounding box (`.x`, `.y`, `.width`, `.height`, `.to_list()`) |
+| `conf` | `float` | Confidence score in `[0, 1]` |
+| `class_id` | `int` | Predicted class index |
+| `track_id` | `int` | Optional tracking ID (`-1` when untracked) |
+| `is_tracked` | `bool` | Whether the detection is tracked |
+| `mask` | `np.ndarray \| None` | Binary uint8 segmentation mask `(H, W)`, or `None` for detection-only models |
 
 ### Timings Dictionary
 
-`predict()` returns a `dict[str, float]` with timing in **milliseconds**:
-
 | Key | Description |
 |-----|-------------|
-| `"preprocess"` | Image resize + normalize + tensor creation |
-| `"ort_run"` | ONNX Runtime session execution |
-| `"postprocess"` | Score filtering, box decoding, mask resize |
-| `"total"` | End-to-end wall time including I/O |
+| `"preprocess"` | Image resize + normalize + tensor creation (ms) |
+| `"ort_run"` | ONNX Runtime session execution (ms) |
+| `"postprocess"` | Score filtering, box decoding, mask resize (ms) |
+| `"total"` | End-to-end wall time including I/O (ms) |
 
 ---
 

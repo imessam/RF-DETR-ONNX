@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/imessam/RF-DETR-ONNX/actions/workflows/ci.yml/badge.svg)](https://github.com/imessam/RF-DETR-ONNX/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-green)](LICENSE)
 [![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Models-yellow)](https://huggingface.co/PierreMarieCurie/rf-detr-onnx/tree/main)
 [![Docs](https://img.shields.io/badge/docs-mkdocs-blue)](https://imessam.github.io/RF-DETR-ONNX/)
 
@@ -43,28 +43,36 @@ model.save_detections("assets/drone.jpg", detections, "output/result.jpg")
 
 ```
 rf-detr-onnx/
-├── python/             # Python implementation
-│   ├── inference.py    # CLI inference demo
-│   └── modules/        # Core library (model, session, utils)
-├── cpp/                # High-performance C++ implementation
-│   ├── include/        # Header files
-│   ├── src/            # Source code
-│   └── CMakeLists.txt  # Build configuration
+├── python/             # Python implementation (inference.py, demo.py, modules/)
+├── cpp/                # High-performance C++23 library, examples, demo, tests
+├── libs/DetectionData/ # Shared OpenCV-free detection structs (+ detection_cv.hpp)
+├── demos/              # End-to-end C++ & Python demo runner
 ├── benchmarks/         # Automated performance benchmarking suite
 ├── tools/              # Model export and conversion scripts
-├── tests/              # Validation and quality assurance
-└── assets/             # Demo images
+├── tests/              # Validation and PyTorch equivalence pipeline
+├── docs/               # MkDocs documentation source
+├── assets/             # Demo images
+└── changes.md          # Release notes / changelog
 ```
 
 ### Components
 
 | Component | Description |
 |-----------|-------------|
-| [python/](python/) | Modular Python library for fast prototyping and high-level use |
-| [cpp/](cpp/) | High-performance C++ library for production deployment |
-| [benchmarks/](benchmarks/) | Automated benchmarking suite (Python & C++, CPU & GPU) |
-| [tools/](tools/) | Export scripts for converting RF-DETR checkpoints to ONNX |
+| [python/](python/) | Modular Python library, CLI (`inference.py`), and `demo.py` |
+| [cpp/](cpp/) | High-performance C++23 library (`rfdetr_onnx`), `rfdetr_demo`, `Provider` & TRT caching |
+| [libs/DetectionData/](libs/DetectionData/) | Shared C++/Python `Detection`, `BoundingBox`, `NormalizedBoundingBox`, and `Mask` |
+| [demos/](demos/) | `run_demo.sh` launcher running both C++ and Python demos |
+| [benchmarks/](benchmarks/) | Automated benchmarking suite (Python & C++, `-d cpu|gpu|all`) |
+| [tools/](tools/) | Export scripts for all 18 RF-DETR sizes and FP16 conversion |
 | [tests/](tests/) | Accuracy validation pipeline against PyTorch reference |
+| [changes.md](changes.md) | Changelog of unified `dev` enhancements and PR #11 fixes |
+
+### Quick Demo
+
+```bash
+bash demos/run_demo.sh -d cpu -o /path/to/onnxruntime
+```
 
 ---
 
@@ -204,9 +212,12 @@ make -j$(nproc)
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `ENABLE_EXAMPLES` | `ON` | Build example executables |
-| `ENABLE_BENCHMARKS` | `ON` | Build benchmark executables |
-| `ENABLE_TESTS` | `OFF` | Build test executables |
+| `ENABLE_EXAMPLES` | `ON` | Build `rfdetr_image_inference`, `rfdetr_video_inference`, and `rfdetr_demo` |
+| `ENABLE_BENCHMARKS` | `ON` | Build `rfdetr_benchmark` |
+| `ENABLE_TESTS` | `OFF` | Build `test_utils`, `test_model`, and `generate_onnx` |
+| `USE_EXTERNAL_LOGGER` | `ON` | Use installed `imessam/Logger` if found (built-in header-only fallback otherwise) |
+| `FETCH_EXTERNAL_LOGGER` | `OFF` | Fetch `imessam/Logger` via `FetchContent` if not installed |
+| `ENABLE_CLANG_TIDY` | `OFF` | Enable opt-in `clang-tidy` checks (never runs `--fix`) |
 
 ```bash
 cmake .. \
@@ -265,21 +276,31 @@ bash tests/run_tests.sh -d cpu
 ### Export Your Own Model
 
 ```bash
+# Core Apache 2.0 models (nano..large, seg-nano..seg-2xlarge, keypoint-preview)
 uv sync --extra export
+
+# Plus PML 1.0 models (atto, femto, pico, xlarge, 2xlarge)
+uv sync --extra export-plus
+
+# Export a local checkpoint or omit --weights to export pretrained COCO weights
 uv run python tools/export_roboflow.py \
-    --weights path/to/rf-detr-nano.pth \
-    --model-type nano
+    --model-type nano \
+    --weights path/to/rf-detr-nano.pth
 ```
 
 #### Export Parameters
 
 | Argument | Default | Description |
 |----------|---------|-------------|
-| `--weights` | **Required** | Path to the `.pth` checkpoint file |
-| `--model-type` | **Required** | Architecture: `nano`, `small`, `base`, `medium`, `large` |
-| `--output-dir` | `models/` | Directory to save the exported model (output placed in `<dir>/<checkpoint-stem>/`) |
+| `--model-type` | **Required** | Detection: `atto`, `femto`, `pico`, `nano`, `small`, `medium`, `large`, `base`, `xlarge`, `2xlarge`; Segmentation: `seg-nano`, `seg-small`, `seg-medium`, `seg-large`, `seg-xlarge`, `seg-2xlarge`, `seg-preview`; Keypoint: `keypoint-preview` |
+| `--weights` | `None` | Optional path to a `.pth` checkpoint file (omit to export pretrained COCO weights) |
+| `--output-dir` | `models/` | Directory to save the exported model |
 | `--opset` | `17` | ONNX opset version |
-| `--no-simplify` | `False` | Disable model simplification |
+| `--batch-size` | `1` | Static batch size for export |
+| `--dynamic-batch` | `False` | Export with dynamic batch axis (`rfdetr >= 1.9`) |
+| `--resolution` | `None` | Optional custom square input resolution |
+| `--cpu-compact` | `False` | Export compact CPU ONNX for `atto`/`femto`/`pico` (`rfdetr_plus >= 1.3`) |
+| `--no-simplify` | `False` | Disable model simplification (legacy `rfdetr < 1.9`) |
 
 #### FP16 Conversion
 
@@ -292,8 +313,6 @@ uv run python tools/export_fp16.py \
 ```
 
 For more details, see the **[Tools Documentation](https://imessam.github.io/RF-DETR-ONNX/tools/)**.
-
----
 
 ---
 
@@ -365,14 +384,14 @@ mkdocs serve
 
 ## License
 
-This repository is licensed under the **MIT License**. See [LICENSE](LICENSE) for details.
+This repository is licensed under the **Apache License 2.0**. See [LICENSE](LICENSE) for details.
 
 Parts of this code are derived from Roboflow software:
 
 | License | Applies To |
 |---------|-----------|
-| [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) | RF-DETR models/weights (except xlarge/2xlarge) and the `rfdetr` Python package |
-| [Platform Model License 1.0](https://roboflow.com/platform-model-license-1-0) | `rfdetr-xlarge` and `rfdetr-2xlarge` models and weights |
+| [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0) | Core `rfdetr` package, RF-DETR `nano`/`small`/`medium`/`large` detection, all `seg-*` segmentation sizes (`seg-nano` through `seg-2xlarge`), and `keypoint-preview` |
+| [Platform Model License 1.0](https://roboflow.com/platform-model-license-1-0) | RF-DETR+ detection sizes: `atto`, `femto`, `pico`, `xlarge`, and `2xlarge` |
 
 More information: [roboflow.com/licensing](https://roboflow.com/licensing)
 

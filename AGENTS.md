@@ -22,22 +22,22 @@ Key goals:
 
 ## How To Run Common Tasks
 - Python inference:
-  - `cd python`
-  - `uv sync` (or `uv sync --extra gpu`)
-  - `uv run python inference.py --model <model.onnx> --image <image>`
-- Validation pipeline:
-  - `cd python`
-  - `./run_validation.sh nano`
-- Export from Roboflow checkpoints:
-  - `uv sync --extra export`
-  - `uv run python tools/export_roboflow.py --model-type nano --weights <path>`
+  - `uv sync`
+  - `uv run python python/inference.py --model <model.onnx> --image <image>`
+- Unit tests:
+  - Python: `uv run pytest python/tests/`
+  - C++: `cd cpp/build && ctest --output-on-failure`
+- Full validation pipeline (builds C++ Release, runs unit tests + PyTorch equivalence):
+  - `bash tests/run_tests.sh -d cpu -o <path/to/onnxruntime>`
+- Export from Roboflow checkpoints or pretrained models:
+  - Core (Apache 2.0): `uv sync --extra export`
+  - Plus (Atto/Femto/Pico/XLarge/2XLarge, PML 1.0): `uv sync --extra export-plus`
+  - `uv run python tools/export_roboflow.py --model-type nano [--weights <path>]`
 - C++ build:
-  - `cd cpp`
-  - `mkdir -p build && cd build`
-  - `cmake .. && make -j$(nproc)`
+  - `cd cpp && mkdir -p build && cd build`
+  - `cmake .. -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT_DIR=<path/to/onnxruntime> && make -j$(nproc)`
 - Benchmarks:
-  - `cd benchmarks`
-  - `./run_benchmarks.sh -n 10 -v`
+  - `cd benchmarks && ./run_benchmarks.sh -n 10 -v`
 
 ## Conventions And Expectations
 - Keep Python code modular; place reusable logic in `python/modules/`.

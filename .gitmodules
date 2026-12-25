@@ -1,0 +1,11 @@
+[submodule "libs/OnnxRuntime"]
+	path = libs/OnnxRuntime
+	url = https://github.com/imessam/OnnxRuntime.git
+	branch = feat/initial-onnx-runtime
+[submodule "libs/DetectionData"]
+	path = libs/DetectionData
+	url = https://github.com/imessam/DetectionData.git
+	branch = feat/initial-detection-data
+[submodule "libs/Logger"]
+	path = libs/Logger
+	url = https://github.com/imessam/Logger.git

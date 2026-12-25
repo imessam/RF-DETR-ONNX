@@ -40,7 +40,7 @@ plugins:
   - mkdocstrings:
       handlers:
         python:
-          paths: [python]
+          paths: [python, libs/OnnxRuntime/python, libs/DetectionData/python]
           options:
             docstring_style: google
             show_source: true
@@ -83,3 +83,4 @@ nav:
   - Tools:
       - Export: tools.md
   - Benchmarks: benchmarks.md
+  - Changelog: changes.md

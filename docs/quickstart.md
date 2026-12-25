@@ -83,7 +83,7 @@ detections, timings = model.predict("assets/drone.jpg")
 
 # Print results
 for det in detections:
-    print(f"Label: {det.label}, Score: {det.score:.2f}, Box: {det.unnormalized_box}")
+    print(f"Label: {det.class_id}, Score: {det.conf:.2f}, Box: {det.box.to_list()}")
 ```
 
 ### Using an OpenCV Image
@@ -116,7 +116,13 @@ print(f"Total:       {timings['total']:.2f} ms")
 
 ---
 
-## 4. C++ Quick Start
+## 4. Demos & C++ Quick Start
+
+Run both C++ (`rfdetr_demo`) and Python (`python/demo.py`) demos together:
+
+```bash
+bash demos/run_demo.sh -d cpu -o /path/to/onnxruntime
+```
 
 After building (see [Installation](installation.md)):
 

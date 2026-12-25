@@ -96,6 +96,7 @@ def convert_to_mixed_precision(
     rtol: float = 0.01,
     atol: float = 0.001,
     keep_io_types: bool = True,
+    loaded_model: Optional[onnx.ModelProto] = None,
 ) -> None:
     """
     Convert an ONNX model to mixed-precision (FP16 where possible, FP32 where needed).
@@ -111,6 +112,7 @@ def convert_to_mixed_precision(
         rtol (float): Relative tolerance for accuracy comparison. Default: 0.01.
         atol (float): Absolute tolerance for accuracy comparison. Default: 0.001.
         keep_io_types (bool): Keep model input/outputs as float32. Default: True.
+        loaded_model (onnx.ModelProto, optional): Pre-loaded ONNX model to avoid loading twice.
     """
     input_path = Path(input_path)
     if not input_path.is_file():
@@ -123,8 +125,11 @@ def convert_to_mixed_precision(
     else:
         output_path = Path(output_path)
 
-    print(f"Loading model: {input_path}")
-    model = onnx.load(str(input_path))
+    if loaded_model is None:
+        print(f"Loading model: {input_path}")
+        model = onnx.load(str(input_path))
+    else:
+        model = loaded_model
 
     print("Converting to mixed precision (requires GPU)...")
     model_fp16 = auto_mixed_precision.auto_convert_mixed_precision(
@@ -170,8 +175,12 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--keep-io-types",
-        action="store_true",
-        help="Keep model inputs and outputs as float32 (recommended for compatibility).",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "Keep model inputs and outputs as float32 "
+            "(defaults to False for full FP16, True for --mixed-precision)."
+        ),
     )
 
     # FP16-specific arguments
@@ -247,25 +256,32 @@ if __name__ == "__main__":
 
         import numpy as np
 
-        sample = np.load(args.sample_input)
-        # Use the model's first input name as the key
-        _model_tmp = onnx.load(args.input)
-        input_name = _model_tmp.graph.input[0].name
+        sample_path = Path(args.sample_input)
+        if not sample_path.is_file():
+            raise FileNotFoundError(f"Sample input file not found: {sample_path}")
+        sample = np.load(sample_path)
 
+        print(f"Loading model: {args.input}")
+        loaded_model = onnx.load(args.input)
+        input_name = loaded_model.graph.input[0].name
         feed_dict = {input_name: sample}
+        keep_io = True if args.keep_io_types is None else args.keep_io_types
+
         convert_to_mixed_precision(
             input_path=args.input,
             feed_dict=feed_dict,
             output_path=args.output,
             rtol=args.rtol,
             atol=args.atol,
-            keep_io_types=args.keep_io_types,
+            keep_io_types=keep_io,
+            loaded_model=loaded_model,
         )
     else:
+        keep_io = False if args.keep_io_types is None else args.keep_io_types
         convert_to_fp16(
             input_path=args.input,
             output_path=args.output,
-            keep_io_types=args.keep_io_types,
+            keep_io_types=keep_io,
             min_positive_val=args.min_positive_val,
             max_finite_val=args.max_finite_val,
             disable_shape_infer=args.disable_shape_infer,

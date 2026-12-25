@@ -32,34 +32,29 @@ uv run python tools/export_roboflow.py \
 
 | Argument | Type | Default | Description |
 |----------|------|---------|-------------|
-| `--weights` | `str` | **Required** | Path to the `.pth` checkpoint file |
-| `--model-type` | `str` | `nano` | Architecture: `nano`, `small`, `base`, `medium`, `large` |
+| `--model-type` | `str` | **Required** | Architecture: `atto`, `femto`, `pico`, `nano`, `small`, `medium`, `large`, `base`, `xlarge`, `2xlarge`, `seg-nano`, `seg-small`, `seg-medium`, `seg-large`, `seg-xlarge`, `seg-2xlarge`, `seg-preview`, `keypoint-preview` |
+| `--weights` | `str` | `None` | Optional path to a local `.pth` checkpoint (omit to export pretrained COCO weights) |
 | `--output-dir` | `str` | `models/` | Directory to save the exported ONNX model |
 | `--opset` | `int` | `17` | ONNX opset version |
-| `--no-simplify` | flag | off | Disable `onnxsim` simplification step |
+| `--batch-size` | `int` | `1` | Static batch size for export |
+| `--dynamic-batch` | flag | off | Export with a dynamic batch dimension (`rfdetr >= 1.9`) |
+| `--resolution` | `int` | `None` | Optional custom square input resolution |
+| `--cpu-compact` | flag | off | Export compact CPU ONNX for `atto`/`femto`/`pico` (`rfdetr_plus >= 1.3`) |
+| `--no-simplify` | flag | off | Disable `onnxsim` simplification (for legacy `rfdetr < 1.9`) |
 
 ### Output
 
-The script produces a simplified ONNX model under a folder named after the checkpoint file:
+The script places the exported ONNX model under a folder named after the checkpoint stem (or `rf-detr-<model-type>` when exporting pretrained weights):
 
 ```
-<output-dir>/<checkpoint-stem>/<checkpoint-stem>.onnx
+<output-dir>/<stem>/
 ```
-
-For example, if `--weights rf-detr-nano.pth` and `--output-dir models/`, the output is:
-
-```
-models/rf-detr-nano/rf-detr-nano.onnx
-```
-
-!!! tip "Model Simplification"
-    By default, `onnxsim` is applied to the exported graph. This folds constants and removes redundant nodes, resulting in faster and more portable models.
 
 ---
 
 ## `export.py`
 
-Low-level ONNX export utility. Auto-detects the model architecture from checkpoint weights and exports to ONNX. Supports all model variants including segmentation and XLarge models.
+Low-level ONNX export utility. Uses `rfdetr.from_checkpoint()` (with legacy backbone-parameter fallback) to auto-detect the model architecture from a checkpoint and export it to ONNX.
 
 ### Usage
 
@@ -73,12 +68,10 @@ uv run python tools/export.py \
 
 | Argument | Default | Description |
 |----------|---------|-------------|
-| `--checkpoint` | **Required** | Path to the `.pth` or `.pt` checkpoint file |
+| `--checkpoint` | **Required** | Path to the `.pth`, `.pt`, or `.ckpt` checkpoint file |
 | `--model-name` | *(derived from checkpoint name)* | Output ONNX filename |
 | `--no-simplify` | off | Disable `onnxsim` simplification |
-
-!!! note
-    `export.py` auto-detects the model class by counting backbone parameters. Use `export_roboflow.py` instead when you want to explicitly specify the architecture type.
+| `--accept-platform-license` | off | Confirm acceptance of Roboflow PML 1.0 when exporting Plus models |
 
 ---
 
@@ -108,7 +101,7 @@ bash tools/download_onnx.sh -v 1.21.0 -d gpu -o libs/onnx
 After downloading, pass the extracted directory to CMake:
 
 ```bash
-cmake .. -DONNXRUNTIME_ROOT_DIR=$(pwd)/libs/onnx/onnxruntime-linux-x64-1.21.0
+cmake .. -DCMAKE_BUILD_TYPE=Release -DONNXRUNTIME_ROOT_DIR=$(pwd)/libs/onnx/onnxruntime-linux-x64-1.21.0
 ```
 
 !!! tip "Pre-converted ONNX models"
@@ -126,7 +119,7 @@ Install the `export` extra:
 
 ```bash
 uv sync --extra export
-# or 
+# or
 pip install ".[export]"
 ```
 
@@ -147,8 +140,7 @@ uv run python tools/export_fp16.py \
 uv run python tools/export_fp16.py \
     --input models/rf-detr-nano.onnx \
     --mixed-precision \
-    --sample-input sample_input.npy \
-    --keep-io-types
+    --sample-input sample_input.npy
 ```
 
 ### Parameters
@@ -157,25 +149,43 @@ uv run python tools/export_fp16.py \
 |----------|---------|-------------|
 | `--input` | **Required** | Path to the input `.onnx` model |
 | `--output` | *(input_stem)_fp16.onnx* | Path for the output ONNX model |
-| `--keep-io-types` | `False` | Keep model inputs/outputs as float32 (recommended) |
+| `--keep-io-types` / `--no-keep-io-types` | `False` (FP16) / `True` (mixed) | Keep model inputs/outputs as float32 |
 | `--mixed-precision` | `False` | Use auto mixed-precision (requires GPU + `--sample-input`) |
 | `--sample-input` | `None` | Path to a `.npy` file with sample input (for mixed-precision) |
 | `--op-block-list` | `DEFAULT` | List of op types to leave as float32 |
 | `--node-block-list` | `None` | List of node names to leave as float32 |
 
-!!! tip "Why use FP16?"
-    FP16 models are half the size and offer significantly faster inference on modern GPUs (TensorRT, CUDA). Use `--keep-io-types` to ensure the model interface remains `float32` for easier integration with existing preprocessing pipelines.
-
----
-
 ---
 
 ## Supported Model Types
 
-| Type | Parameters | Input Size | Notes |
-|------|-----------|-----------|-------|
-| `nano` | ~6M | 384×384 | Fastest, recommended for edge/CPU |
-| `small` | ~12M | 384×384 | Good speed/accuracy balance |
-| `base` | ~32M | 560×560 | Strong accuracy |
-| `medium` | ~50M | 560×560 | High accuracy |
-| `large` | ~100M+ | 560×560 | Highest accuracy, GPU recommended |
+### Object Detection
+
+| `--model-type` | Class | Backbone | Params | Default Resolution | License / Extra |
+|----------------|-------|----------|--------|--------------------|-----------------|
+| `atto` | `RFDETRAtto` | PE-Core-T | 7.4M | 380×380 | PML 1.0 (`export-plus`) |
+| `femto` | `RFDETRFemto` | PE-Core-T | 7.9M | 384×384 | PML 1.0 (`export-plus`) |
+| `pico` | `RFDETRPico` | PE-Core-T | 8.4M | 560×560 | PML 1.0 (`export-plus`) |
+| `nano` | `RFDETRNano` | DINOv2-S | 30.5M | 384×384 | Apache 2.0 (`export`) |
+| `small` | `RFDETRSmall` | DINOv2-S | 32.1M | 512×512 | Apache 2.0 (`export`) |
+| `medium` | `RFDETRMedium` | DINOv2-S | 33.7M | 576×576 | Apache 2.0 (`export`) |
+| `large` | `RFDETRLarge` | DINOv2-S | 33.9M | 704×704 | Apache 2.0 (`export`) |
+| `xlarge` | `RFDETRXLarge` | DINOv2-B | 126.4M | 700×700 | PML 1.0 (`export-plus`) |
+| `2xlarge` | `RFDETR2XLarge` | DINOv2-B | 126.9M | 880×880 | PML 1.0 (`export-plus`) |
+
+### Instance Segmentation (All Apache 2.0)
+
+| `--model-type` | Class | Params | Default Resolution |
+|----------------|-------|--------|--------------------|
+| `seg-nano` | `RFDETRSegNano` | 33.6M | 312×312 |
+| `seg-small` | `RFDETRSegSmall` | 33.7M | 384×384 |
+| `seg-medium` | `RFDETRSegMedium` | 35.7M | 432×432 |
+| `seg-large` | `RFDETRSegLarge` | 36.2M | 504×504 |
+| `seg-xlarge` | `RFDETRSegXLarge` | 38.1M | 624×624 |
+| `seg-2xlarge` | `RFDETRSeg2XLarge` | 38.6M | 768×768 |
+
+### Keypoint Detection (Preview, Apache 2.0)
+
+| `--model-type` | Class | Params | Default Resolution |
+|----------------|-------|--------|--------------------|
+| `keypoint-preview` | `RFDETRKeypointPreview` | 40.7M | 576×576 |

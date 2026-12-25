@@ -28,6 +28,9 @@ cd benchmarks
 | `-n <int>` | `10` | Number of iterations per run |
 | `-c <float>` | `2.0` | Cooldown period in seconds between runs |
 | `-s <float>` | `0.1` | Sleep delay between per-image iterations |
+| `-d <mode>` | `all` | Devices to benchmark: `cpu`, `gpu`, or `all` |
+| `-r <dir>` | `benchmarks/results` | Custom output directory for JSON and Markdown report |
+| `-o <path>` | *(auto)* | ONNX Runtime root directory |
 | `-v` | Off | Enable verbose per-iteration output |
 | `-u <url>` | *(GitHub release)* | Custom URL to download ONNX models |
 

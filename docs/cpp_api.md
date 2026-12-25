@@ -1,178 +1,132 @@
 # C++ API Reference
 
-The C++ library lives in the `cpp/` directory and exposes a `rfdetr` namespace. It is designed to be consumed as a static library via CMake.
+The C++ library lives in the `cpp/` directory and exposes the `rfdetr` namespace. Detection data structures come from the shared header-only `libs/DetectionData` library (`detectiondata` namespace), which is OpenCV-free by default with an optional `detection_cv.hpp` bridge.
+
+---
+
+## Namespace: `detectiondata` (`libs/DetectionData`)
+
+```cpp
+namespace detectiondata {
+
+struct BoundingBox {
+  int x_left{0};
+  int y_top{0};
+  int width{0};
+  int height{0};
+};
+
+struct NormalizedBoundingBox {
+  float x_left{0.0F};
+  float y_top{0.0F};
+  float width{0.0F};
+  float height{0.0F};
+};
+
+struct Mask {
+  int width{0};
+  int height{0};
+  std::vector<std::uint8_t> data; // Row-major H x W (0 or 255)
+  [[nodiscard]] auto empty() const noexcept -> bool;
+};
+
+struct Detection {
+  BoundingBox box;
+  NormalizedBoundingBox normalized_box;
+  float conf{0.0F};
+  int class_id{-1};
+  int track_id{-1};
+  bool is_tracked{false};
+  Mask mask; // Empty for detection-only models
+};
+
+} // namespace detectiondata
+```
 
 ---
 
 ## Namespace: `rfdetr`
 
----
-
-## Structs
-
-### `Detection`
-
-Holds a single detected object.
+### `Provider`
 
 ```cpp
-struct Detection {
-    float     score;              // Confidence score [0, 1]
-    int       label;              // Predicted class index
-    cv::Rect2f normalizedBox;     // [x, y, w, h] normalized to [0, 1]
-    cv::Rect2f unnormalizedBox;   // [x, y, w, h] in pixel coordinates
-    cv::Mat    mask;              // Binary segmentation mask (empty if detection-only)
-};
+enum class Provider : std::uint8_t { AUTO, TensorRT, CUDA, CPU };
 ```
 
----
+Helper methods: `OnnxUtils::providerFromString(std::string_view)` (returns `std::expected<Provider, OnnxError>`) and `OnnxUtils::providerToString(Provider)`.
 
-### `Timings`
-
-Holds per-stage inference timing in milliseconds.
+### `Timings` & `PredictionResult`
 
 ```cpp
 struct Timings {
-    float preprocess   = 0.0f;  // Image resize + normalize
-    float ort_run       = 0.0f;  // ONNX Runtime execution
-    float postprocess  = 0.0f;  // Score filter + box decode + mask resize
-    float total        = 0.0f;  // End-to-end wall time
+  float preprocess = 0.0F;
+  float ort_run = 0.0F;
+  float postprocess = 0.0F;
+  float total = 0.0F;
+};
+
+struct PredictionResult {
+  std::vector<detectiondata::Detection> detections;
+  Timings timings;
 };
 ```
 
----
+### Class: `RFDETRModel`
 
-## Class: `RFDETRModel`
-
-High-level inference interface. Handles the complete pipeline: preprocessing → ONNX Runtime → postprocessing.
-
-**Header:** [`cpp/include/rfdetr_model.hpp`](https://github.com/imessam/RF-DETR-ONNX/blob/main/cpp/include/rfdetr_model.hpp)
-
-### Constructor
+**Header:** `cpp/include/rfdetr_model.hpp`
 
 ```cpp
-RFDETRModel(const std::string& modelPath,
-            const std::string& device = "gpu");
+[[nodiscard]] static auto create(std::string_view model_path,
+                                 std::string_view device = "gpu",
+                                 Provider provider = Provider::AUTO,
+                                 std::string_view trt_cache_path = "")
+    -> std::expected<std::unique_ptr<RFDETRModel>, RfdetrError>;
+
+[[nodiscard]] auto warmup() -> std::expected<void, RfdetrError>;
+
+[[nodiscard]] auto predict(
+    const cv::Mat &image,
+    float confidence_threshold = DEFAULT_CONFIDENCE_THRESHOLD, // 0.5F
+    int max_number_boxes = DEFAULT_MAX_NUMBER_BOXES) const     // 300
+    -> std::expected<PredictionResult, RfdetrError>;
+
+[[nodiscard]] static auto saveDetections(
+    const cv::Mat &image,
+    const std::vector<detectiondata::Detection> &detections,
+    std::string_view save_path,
+    const std::vector<std::string> &class_names = {})
+    -> std::expected<void, RfdetrError>;
 ```
 
-| Parameter | Description |
-|-----------|-------------|
-| `modelPath` | Path to the `.onnx` model file |
-| `device` | Device: `"gpu"` (tries TensorRT → CUDA → CPU in order) or `"cpu"` |
+### Class: `OnnxRuntimeSession`
 
----
-
-### `predict`
+**Header:** `cpp/include/onnx_runtime.hpp`
 
 ```cpp
-void predict(const cv::Mat&           image,
-             std::vector<Detection>&  detections,
-             Timings&                 timings,
-             float confidenceThreshold = 0.5f,
-             int   maxNumberBoxes      = 300);
+explicit OnnxRuntimeSession(std::string_view model_path,
+                            std::string_view device = "gpu",
+                            Provider try_provider = Provider::AUTO,
+                            std::string_view trt_cache_path = "");
 ```
 
-Runs end-to-end inference.
-
-| Parameter | Description |
-|-----------|-------------|
-| `image` | Input image in BGR format (OpenCV `cv::Mat`) |
-| `detections` | Output: populated with detected objects |
-| `timings` | Output: populated with per-stage timing |
-| `confidenceThreshold` | Minimum confidence to keep a detection |
-| `maxNumberBoxes` | Maximum number of detections returned |
-
----
-
-### `saveDetections`
-
-```cpp
-void saveDetections(const cv::Mat&                  image,
-                    const std::vector<Detection>&   detections,
-                    const std::string&              savePath) const;
-```
-
-Draws bounding boxes, masks, and labels on the image and saves it.
-
-| Parameter | Description |
-|-----------|-------------|
-| `image` | Original BGR image |
-| `detections` | Detection results from `predict()` |
-| `savePath` | Output file path (e.g., `"output/result.jpg"`) |
+Supports shared process-wide `Ort::Env`, TensorRT FP16 engine caching (auto-creating `trt_cache_path`), dynamic-batch safe warmup, and memory-safe IEEE-754 FP16 input/output conversion via `cv::convertFp16`.
 
 ---
 
-### `warmup`
+## Logging
 
-```cpp
-void warmup();
-```
-
-Performs a dummy inference pass to initialize GPU/TensorRT resources. Called automatically during construction when a GPU provider is active.
+The library automatically uses [`imessam/Logger`](https://github.com/imessam/Logger) when installed (`find_package(Logger QUIET)`) or fetched (`-DFETCH_EXTERNAL_LOGGER=ON`), and falls back seamlessly to a thread-safe header-only `logger.hpp` implementation with the same `logger::{debug,info,warn,err}(sender)` stream API.
 
 ---
 
-## Class: `OnnxRuntimeSession`
+## CMake Options
 
-Low-level ONNX Runtime session wrapper.
-
-**Header:** [`cpp/include/onnx_runtime.hpp`](https://github.com/imessam/RF-DETR-ONNX/blob/main/cpp/include/onnx_runtime.hpp)
-
-### Constructor
-
-```cpp
-OnnxRuntimeSession(const std::string& modelPath,
-                   const std::string& device = "gpu");
-```
-
-### Key Methods
-
-| Method | Returns | Description |
+| Option | Default | Description |
 |--------|---------|-------------|
-| `run(input)` | `std::vector<cv::Mat>` | Run inference; returns output tensors as `cv::Mat` |
-| `getInputShape()` | `std::vector<int64_t>` | Expected input shape `[N, C, H, W]` |
-| `getInputName()` | `std::string` | Name of the input tensor |
-
-## Usage Example
-
-```cpp
-#include "rfdetr_model.hpp"
-#include <opencv2/opencv.hpp>
-#include <iostream>
-
-int main() {
-    rfdetr::RFDETRModel model("models/rf-detr-nano/rf-detr-nano.sim.onnx", "gpu");
-
-    cv::Mat image = cv::imread("assets/drone.jpg");
-
-    std::vector<rfdetr::Detection> detections;
-    rfdetr::Timings timings;
-
-    model.predict(image, detections, timings, 0.5f, 300);
-
-    std::cout << "Found " << detections.size() << " detections\n";
-    std::cout << "ORT run: " << timings.ort_run << " ms\n";
-
-    model.saveDetections(image, detections, "output/result.jpg");
-    return 0;
-}
-```
-
----
-
-## CMake Integration
-
-```cmake
-find_package(rfdetr_onnx REQUIRED)
-
-add_executable(my_app main.cpp)
-target_link_libraries(my_app PRIVATE rfdetr_onnx::rfdetr_onnx)
-```
-
-Install the library first:
-
-```bash
-cd cpp && mkdir build && cd build
-cmake .. -DONNXRUNTIME_ROOT_DIR=/path/to/onnxruntime
-make -j$(nproc)
-cmake --install .
-```
+| `ENABLE_TESTS` | `OFF` | Build C++ GTest suites (`test_utils`, `test_model`) |
+| `ENABLE_BENCHMARKS` | `ON` | Build benchmark executable |
+| `ENABLE_EXAMPLES` | `ON` | Build image/video inference examples |
+| `USE_EXTERNAL_LOGGER` | `ON` | Use installed `imessam/Logger` if found |
+| `FETCH_EXTERNAL_LOGGER` | `OFF` | Fetch `imessam/Logger` via `FetchContent` if missing |
+| `ENABLE_CLANG_TIDY` | `OFF` | Enable opt-in `clang-tidy` analysis (never runs `--fix`) |
+| `ONNXRUNTIME_ROOT_DIR` | auto | Path to ONNX Runtime SDK |

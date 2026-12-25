@@ -1,33 +1,59 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
+  workflow_dispatch:
 
 jobs:
   test:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.13'
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
-    - name: Install system dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y libopencv-dev
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libopencv-dev libgtest-dev clang-tidy
 
-    - name: Install uv
-      uses: astral-sh/setup-uv@v5
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
 
-    - name: Download ONNX Runtime
-      run: |
-        bash tools/download_onnx.sh -v 1.21.0 -o libs/onnx
+      - name: Download ONNX Runtime
+        run: |
+          mkdir -p third_party
+          curl -L -f -o /tmp/ort.tgz \
+            https://github.com/microsoft/onnxruntime/releases/download/v1.21.0/onnxruntime-linux-x64-1.21.0.tgz
+          tar -xzf /tmp/ort.tgz -C third_party
+          rm /tmp/ort.tgz
 
-    - name: Run accuracy tests
-      run: |
-        bash tests/run_tests.sh -d cpu -o libs/onnx/onnxruntime-linux-x64-1.21.0
+      - name: Configure and build C++ (Release)
+        run: |
+          cmake -S cpp -B cpp/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_TESTS=ON \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DONNXRUNTIME_ROOT_DIR=$PWD/third_party/onnxruntime-linux-x64-1.21.0
+          cmake --build cpp/build -j$(nproc)
+
+      - name: Run C++ unit tests
+        run: ctest --test-dir cpp/build --output-on-failure
+
+      - name: Run clang-tidy
+        run: clang-tidy -p cpp/build --warnings-as-errors='*' cpp/src/*.cpp
+
+      - name: Run Python unit tests and docs strict check
+        run: |
+          uv sync --extra test --extra docs
+          uv run pytest python/tests/ -q
+          uv run mkdocs build --strict

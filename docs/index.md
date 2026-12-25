@@ -50,17 +50,15 @@ See [Getting Started → Quick Start](quickstart.md) for more usage examples.
 
 ```
 rf-detr-onnx/
-├── python/             # Python library and CLI
-│   ├── inference.py    # CLI demo script
-│   └── modules/        # RFDETRModel, OnnxRuntimeSession, utils
-├── cpp/                # C++ library
-│   ├── include/        # Header files
-│   ├── src/            # Source files
-│   └── CMakeLists.txt  # Build system
-├── benchmarks/         # Automated benchmarking suite
+├── python/             # Python library, CLI, and demo.py
+├── cpp/                # C++23 library, examples, rfdetr_demo, tests
+├── libs/DetectionData/ # Shared OpenCV-free detection structs + Mask bridge
+├── demos/              # End-to-end C++ & Python demo runner
+├── benchmarks/         # Automated benchmarking suite (-d cpu|gpu|all)
 ├── tools/              # Export and model conversion scripts
 ├── tests/              # Accuracy validation pipeline
-└── assets/             # Demo images
+├── assets/             # Demo images
+└── changes.md          # Release notes / changelog
 ```
 
 ---
@@ -72,4 +70,5 @@ rf-detr-onnx/
 - [Python API Reference](python_api.md)
 - [C++ API Reference](cpp_api.md)
 - [Benchmarks](benchmarks.md)
+- [Changelog](changes.md)
 - [Source on GitHub](https://github.com/imessam/RF-DETR-ONNX)

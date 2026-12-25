@@ -1,108 +1,121 @@
 #pragma once
 
+#include "detection.h"
 #include "onnx_runtime.hpp"
+#include "utils.hpp"
+#include <array>
+#include <expected>
 #include <memory>
 #include <opencv2/opencv.hpp>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace rfdetr {
 
-// Constants
-constexpr float DEFAULT_CONFIDENCE_THRESHOLD = 0.5f;
-constexpr int DEFAULT_MAX_NUMBER_BOXES = 300;
-
 /**
- * @brief Structure to hold a single detection result
- */
-struct Detection {
-  float score;
-  int label;
-  cv::Rect2f normalizedBox;   // [x, y, w, h] normalized [0, 1]
-  cv::Rect2f unnormalizedBox; // [x, y, w, h] in pixels
-  cv::Mat mask;
-};
-
-/**
- * @brief Structure to hold timing information
+ * @brief Structure to hold per-stage latency measurements in milliseconds.
  */
 struct Timings {
-  float preprocess = 0.0f;
-  float ort_run = 0.0f;
-  float postprocess = 0.0f;
-  float total = 0.0f;
+  float preprocess = 0.0F;
+  float ort_run = 0.0F;
+  float postprocess = 0.0F;
+  float total = 0.0F;
 };
 
 /**
- * @brief High-level class for RF-DETR model inference
+ * @brief Value returned by RFDETRModel::predict().
+ */
+struct PredictionResult {
+  std::vector<detectiondata::Detection> detections;
+  Timings timings;
+};
+
+/**
+ * @brief High-level class for RF-DETR model inference.
  *
- * Handles the complete inference pipeline including preprocessing,
- * model execution, and postprocessing with visualization.
+ * Uses C++23 std::expected with RfdetrError for all fallible operations, zero
+ * exceptions in the public API, and zero mutable output parameters.
  */
 class RFDETRModel {
+private:
+  struct PrivateTag {};
+
+  struct ResolvedOutputs {
+    cv::Mat boxes;
+    cv::Mat logits;
+    cv::Mat masks;
+  };
+
 public:
-  /**
-   * @brief Initialize the RF-DETR model
-   * @param modelPath Path to the ONNX model file
-   * @param device Device preference ("gpu" or "cpu")
-   */
-  RFDETRModel(const std::string &modelPath, const std::string &device = "gpu");
+  static constexpr float DEFAULT_CONFIDENCE_THRESHOLD = 0.5F;
+  static constexpr int DEFAULT_MAX_NUMBER_BOXES = 300;
 
-  /**
-   * @brief Perform a warmup run to initialize GPU/TensorRT resources
-   */
-  void warmup();
+  explicit RFDETRModel(PrivateTag /*tag*/);
 
-  /**
-   * @brief Run model inference and return detections
-   * @param image Input image in BGR format (H, W, C)
-   * @param detections Output detection results
-   * @param timings Output timing information
-   * @param confidenceThreshold Confidence threshold for filtering
-   * @param maxNumberBoxes Maximum number of boxes to return
-   */
-  void predict(const cv::Mat &image, std::vector<Detection> &detections,
-               Timings &timings,
-               float confidenceThreshold = DEFAULT_CONFIDENCE_THRESHOLD,
-               int maxNumberBoxes = DEFAULT_MAX_NUMBER_BOXES);
+  [[nodiscard]] static auto create(std::string_view model_path,
+                                   std::string_view device = "gpu",
+                                   Provider provider = Provider::AUTO,
+                                   std::string_view trt_cache_path = "")
+      -> std::expected<std::unique_ptr<RFDETRModel>, RfdetrError>;
 
-  /**
-   * @brief Draw bounding boxes, masks and labels on image and save
-   * @param image Original image in BGR format
-   * @param detections Detection results to visualize
-   * @param savePath Path to save the output image
-   */
-  void saveDetections(const cv::Mat &image,
-                      const std::vector<Detection> &detections,
-                      const std::string &savePath) const;
+  [[nodiscard]] auto warmup() -> std::expected<void, RfdetrError>;
+
+  [[nodiscard]] auto predict(
+      const cv::Mat &image,
+      float confidence_threshold = DEFAULT_CONFIDENCE_THRESHOLD,
+      int max_number_boxes = DEFAULT_MAX_NUMBER_BOXES) const
+      -> std::expected<PredictionResult, RfdetrError>;
+
+  [[nodiscard]] static auto saveDetections(
+      const cv::Mat &image,
+      const std::vector<detectiondata::Detection> &detections,
+      std::string_view save_path,
+      const std::vector<std::string> &class_names = {})
+      -> std::expected<void, RfdetrError>;
+
+  [[nodiscard]] auto getActiveProvider() const -> std::string;
 
 private:
-  /**
-   * @brief Preprocess the input image for inference
-   * @param image Input image in BGR format (H, W, C)
-   * @param output Preprocessed image batch (1, C, H, W)
-   */
-  void preprocess(const cv::Mat &image, cv::Mat &output);
+  [[nodiscard]] auto init(std::string_view model_path, std::string_view device,
+                          Provider provider, std::string_view trt_cache_path)
+      -> std::expected<void, RfdetrError>;
 
-  /**
-   * @brief Post-process model outputs to extract detections
-   * @param outputs Raw model outputs
-   * @param originHeight Original image height
-   * @param originWidth Original image width
-   * @param detections Output detection results
-   * @param confidenceThreshold Confidence threshold for filtering
-   * @param maxNumberBoxes Maximum number of boxes to return
-   */
-  void postProcess(const std::vector<cv::Mat> &outputs, int originHeight,
-                   int originWidth, std::vector<Detection> &detections,
-                   float confidenceThreshold, int maxNumberBoxes);
+  [[nodiscard]] auto preprocess(const cv::Mat &image) const
+      -> std::expected<cv::Mat, RfdetrError>;
 
+  [[nodiscard]] auto postProcess(const std::vector<cv::Mat> &outputs,
+                                 int origin_height, int origin_width,
+                                 float confidence_threshold,
+                                 int max_number_boxes) const
+      -> std::expected<std::vector<detectiondata::Detection>, RfdetrError>;
+
+  [[nodiscard]] auto resolveOutputs(const std::vector<cv::Mat> &outputs) const
+      -> std::expected<ResolvedOutputs, RfdetrError>;
+
+  [[nodiscard]] static auto extractMask(const cv::Mat &masks, int det_idx,
+                                        int origin_width, int origin_height)
+      -> detectiondata::Mask;
+
+  [[nodiscard]] static auto toLowerAscii(std::string_view input) -> std::string;
+
+  std::string my_name_ = "RFDETRModel";
   std::unique_ptr<OnnxRuntimeSession> ort_session_;
-  int input_height_;
-  int input_width_;
+  int input_channels_{3};
+  int input_height_{0};
+  int input_width_{0};
 
-  static constexpr float MEANS[3] = {0.485f, 0.456f, 0.406f};
-  static constexpr float STDS[3] = {0.229f, 0.224f, 0.225f};
+  static constexpr std::array<float, 3> MEANS = {0.485F, 0.456F, 0.406F};
+  static constexpr std::array<float, 3> STDS = {0.229F, 0.224F, 0.225F};
+  static constexpr double PIXEL_MAX_DOUBLE = 255.0;
+  static constexpr float PIXEL_MAX_FLOAT = 255.0F;
+  static constexpr float SIGMOID_CLAMP = 88.0F;
+  static constexpr float HALF = 0.5F;
+  static constexpr double MASK_THRESHOLD_MAX = 255.0;
+  static constexpr size_t RGB_CHANNELS = 3U;
+  static constexpr size_t BOX_COORDS = 4U;
+  static constexpr size_t TENSOR_DIMS_4D = 4U;
+  static constexpr size_t MASK_DIMS_2D = 2U;
 };
 
 } // namespace rfdetr

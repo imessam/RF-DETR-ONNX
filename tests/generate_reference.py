@@ -16,18 +16,37 @@ if REPO_ROOT not in sys.path:
 if PYTHON_DIR not in sys.path:
     sys.path.insert(0, PYTHON_DIR)
 
-from rfdetr import RFDETRNano
-from rfdetr.util.coco_classes import COCO_CLASSES
+TOOLS_DIR = os.path.join(REPO_ROOT, "tools")
+if TOOLS_DIR not in sys.path:
+    sys.path.insert(0, TOOLS_DIR)
+
+from export_roboflow import MODEL_REGISTRY, resolve_model_class
+
+try:
+    from rfdetr.assets.coco_classes import COCO_CLASSES
+except ImportError:
+    try:
+        from rfdetr.util.coco_classes import COCO_CLASSES
+    except ImportError:
+        COCO_CLASSES = {}
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Generate Torch ground-truth reference results.")
     parser.add_argument("--weights", type=str, help="Path to Torch (.pth) weights")
+    parser.add_argument(
+        "--model-type",
+        type=str,
+        default="nano",
+        choices=list(MODEL_REGISTRY.keys()),
+        help="Model architecture type (default: nano)",
+    )
     parser.add_argument("--assets_dir", type=str, required=True, help="Directory containing test images")
     parser.add_argument("--output_dir", type=str, required=True, help="Directory to save JSON results")
     parser.add_argument("--threshold", type=float, default=0.5, help="Confidence threshold")
     parser.add_argument("--device", type=str, default="gpu", choices=["cpu", "gpu"], help="Device to use")
     return parser.parse_args()
+
 
 def save_detections_json(output_path, asset_name, boxes, labels, scores, latency_ms, img_w, img_h):
     detections = []
@@ -39,40 +58,44 @@ def save_detections_json(output_path, asset_name, boxes, labels, scores, latency
         y_top = y1 / img_h
         width = (x2 - x1) / img_w
         height = (y2 - y1) / img_h
-        
+
         detections.append({
             "bbox": [float(x_left), float(y_top), float(width), float(height)],
             "class_id": class_id,
-            "class_name": COCO_CLASSES[class_id],
-            "score": float(scores[i])
+            "class_name": COCO_CLASSES.get(class_id, f"class_{class_id}"),
+            "score": float(scores[i]),
         })
-    
+
     data = {
         "asset": asset_name,
         "implementation": "Torch (Reference)",
         "latency_ms": latency_ms,
-        "detections": detections
+        "detections": detections,
     }
-    
+
     with open(output_path, "w") as f:
         json.dump(data, f, indent=4)
+
 
 def main():
     args = parse_args()
     os.makedirs(args.output_dir, exist_ok=True)
-    
+
     device = "cuda" if args.device == "gpu" and torch.cuda.is_available() else "cpu"
-    print(f"Initializing Torch Reference Model on {device}...")
-    
-    # Initialize model
+    print(f"Initializing Torch Reference Model ({args.model_type}) on {device}...")
+
     model_kwargs = {}
     if args.weights:
         model_kwargs["pretrain_weights"] = args.weights
-    
-    model = RFDETRNano(device=device, **model_kwargs)
-    model.optimize_for_inference()
-    
-    assets = [f for f in os.listdir(args.assets_dir) if f.lower().endswith(('.jpg', '.jpeg', '.png'))]
+
+    model_class = resolve_model_class(args.model_type)
+    model = model_class(device=device, **model_kwargs)
+    if hasattr(model, "optimize_for_inference"):
+        model.optimize_for_inference()
+
+    assets = sorted(
+        f for f in os.listdir(args.assets_dir) if f.lower().endswith((".jpg", ".jpeg", ".png"))
+    )
     if not assets:
         print(f"No images found in {args.assets_dir}")
         return

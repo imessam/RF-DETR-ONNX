@@ -2,6 +2,14 @@
 *.onnx
 *.pth
 *.pt
+*.engine
+models/onnx/*
+models/torch/*
+models/trt_engines/*
+!models/onnx/.gitkeep
+!models/torch/.gitkeep
+!models/trt_engines/.gitkeep
+weights/trt_engines/
 *.json
 *.mp4
 
@@ -12,8 +20,11 @@
 *.tgz
 
 *.egg-info
+__pycache__/
+.pytest_cache/
 .vscode/
 build/
+libs/onnx/
 .cache/
 .venv/
 site/

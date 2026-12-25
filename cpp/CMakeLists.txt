@@ -4,34 +4,26 @@ project(RFDETRONNX VERSION 1.0
                   DESCRIPTION "RF-DETR-ONNX"
                   LANGUAGES CXX)
 
-option(ENABLE_TESTS "Enable C++ tests" OFF)
-option(ENABLE_BENCHMARKS "Enable C++ benchmarks" ON)
-option(ENABLE_EXAMPLES "Enable C++ examples" ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  message(STATUS "Setting build type to 'Release' as none was specified.")
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "Choose the type of build." FORCE)
+endif()
 
-include(${CMAKE_CURRENT_LIST_DIR}/cmake/common.cmake)
+set(RFDETR_IS_STANDALONE TRUE)
+
+option(ENABLE_TESTS "Enable C++ tests" OFF)
 
 include(CTest)
 include(CMakePackageConfigHelpers)
 
-## Libraries setup
 add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/src)
+add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/examples)
+add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/benchmarks)
 
-## Examples setup
-if(ENABLE_EXAMPLES)
-  add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/examples)
-endif()
-
-## Benchmarks setup
-if(ENABLE_BENCHMARKS)
-  add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/benchmarks)
-endif()
-
-## Tests setup
 if(ENABLE_TESTS)
   add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/tests)
 endif()
 
-## Install package config
 set(RFDETR_ONNX_CMAKE_DIR lib/cmake/rfdetr_onnx)
 
 install(EXPORT rfdetr_onnxTargets
